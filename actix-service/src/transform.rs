@@ -80,6 +80,14 @@ where
 ///     }
 /// }
 /// ```
+///
+/// # Optional middleware
+///
+/// Use `Option<T>` when the transform preserves the inner service's response and error types.
+/// `Some(transform)` applies the transform. `None` uses the inner service directly.
+///
+/// To construct the middleware only when `enabled` is true, use
+/// `enabled.then(|| Middleware::new(config))`.
 pub trait Transform<S, Req> {
     /// Responses produced by the service.
     type Response;

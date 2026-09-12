@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Implement `Transform` for `Option<T>` to support optional middleware that preserves response and error types.
 - Minimum supported Rust version (MSRV) is now 1.89.
 - internal: Use `core::future::{ready, Ready}` instead of hand-crafted one
 
