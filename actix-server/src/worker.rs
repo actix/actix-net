@@ -123,7 +123,7 @@ impl Counter {
 
     /// Returns number of connections currently being handled.
     pub(crate) fn total(&self) -> usize {
-        self.counter.load(Ordering::SeqCst)
+        self.counter.load(Ordering::Relaxed)
     }
 }
 
