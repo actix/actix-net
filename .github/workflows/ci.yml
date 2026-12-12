@@ -24,17 +24,22 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # prettier-ignore
-        target:
-          - { name: Linux, os: blacksmith-2vcpu-ubuntu-2404, triple: x86_64-unknown-linux-gnu }
-          - { name: macOS, os: blacksmith-6vcpu-macos-latest, triple: x86_64-apple-darwin }
-          - { name: Windows, os: blacksmith-2vcpu-windows-2025, triple: x86_64-pc-windows-msvc }
-        version:
-          - { name: msrv, version: "${{ needs.read_msrv.outputs.msrv }}" }
-          - { name: stable, version: stable }
+        target: [Linux, macOS, Windows]
+        version: [msrv, stable]
+        event: ["${{ github.event_name }}"]
+        # Only Linux requires an MSRV check in the merge queue.
+        exclude:
+          - { event: merge_group, target: macOS, version: msrv }
+          - { event: merge_group, target: Windows, version: msrv }
+        include:
+          - { target: Linux, os: blacksmith-2vcpu-ubuntu-2404 }
+          - { target: macOS, os: blacksmith-6vcpu-macos-latest }
+          - { target: Windows, os: blacksmith-2vcpu-windows-2025 }
+          - { version: msrv, toolchain: "${{ needs.read_msrv.outputs.msrv }}" }
+          - { version: stable, toolchain: stable }
 
-    name: ${{ matrix.target.name }} / ${{ matrix.version.name }}
-    runs-on: ${{ matrix.target.os }}
+    name: ${{ matrix.target }} / ${{ matrix.version }}
+    runs-on: ${{ matrix.os }}
 
     env: {}
 
@@ -69,10 +74,10 @@ jobs:
           echo 'OPENSSL_DIR=C:\Program Files\OpenSSL' >> $GITHUB_ENV
           echo "RUSTFLAGS=-C target-feature=+crt-static" >> $GITHUB_ENV
 
-      - name: Install Rust (${{ matrix.version.name }})
+      - name: Install Rust (${{ matrix.version }})
         uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
         with:
-          toolchain: ${{ matrix.version.version }}
+          toolchain: ${{ matrix.toolchain }}
 
       - name: Install just, cargo-hack, cargo-nextest, cargo-ci-cache-clean
         uses: taiki-e/install-action@v2.90.11
@@ -83,7 +88,7 @@ jobs:
         run: cargo generate-lockfile
 
       - name: workaround MSRV issues
-        if: matrix.version.name == 'msrv'
+        if: matrix.version == 'msrv'
         run: just downgrade-for-msrv
 
       - name: check lib
@@ -168,6 +173,7 @@ jobs:
         run: cargo-ci-cache-clean
 
   miri:
+    if: github.event_name != 'merge_group'
     name: Miri
     runs-on: blacksmith-2vcpu-ubuntu-2404
 
@@ -189,6 +195,7 @@ jobs:
           CARGO_BUILD_WARNINGS: warn
 
   docs:
+    if: github.event_name != 'merge_group'
     name: Documentation
     runs-on: blacksmith-2vcpu-ubuntu-2404
 
