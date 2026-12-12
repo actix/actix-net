@@ -19,6 +19,7 @@ use actix_tls::accept::{
 };
 use rustls_pemfile::{certs, pkcs8_private_keys};
 use rustls_pki_types_1::PrivateKeyDer;
+use tokio_rustls_026::rustls::crypto::aws_lc_rs;
 
 fn new_cert_and_key() -> (String, String) {
     let rcgen::CertifiedKey { cert, signing_key } =
@@ -42,7 +43,9 @@ fn rustls_server_config(cert: String, key: String) -> ServerConfig {
         .collect::<Result<Vec<_>, _>>()
         .unwrap();
 
-    let mut config = ServerConfig::builder()
+    let mut config = ServerConfig::builder_with_provider(aws_lc_rs::default_provider().into())
+        .with_safe_default_protocol_versions()
+        .unwrap()
         .with_no_client_auth()
         .with_single_cert(cert_chain, PrivateKeyDer::Pkcs8(keys.remove(0)))
         .unwrap();
@@ -50,10 +53,6 @@ fn rustls_server_config(cert: String, key: String) -> ServerConfig {
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
 
     config
-}
-
-fn init_crypto() {
-    let _ = tokio_rustls_026::rustls::crypto::aws_lc_rs::default_provider().install_default();
 }
 
 #[cfg(all(feature = "connect", feature = "openssl"))]
@@ -79,8 +78,6 @@ fn openssl_connector(
 #[cfg(all(feature = "connect", feature = "openssl"))]
 #[actix_rt::test]
 async fn accepts_connections() {
-    init_crypto();
-
     let (cert, key) = new_cert_and_key();
 
     let srv = TestServer::start({
@@ -116,7 +113,6 @@ async fn accepts_connections() {
 
 #[actix_rt::test]
 async fn handshake_timeout() {
-    init_crypto();
     let (cert, key) = new_cert_and_key();
     let (tx, rx) = mpsc::channel();
 
@@ -153,8 +149,6 @@ async fn handshake_timeout() {
 #[actix_rt::test]
 async fn handshake_error() {
     use tokio::io::AsyncWriteExt as _;
-
-    init_crypto();
 
     let (cert, key) = new_cert_and_key();
     let config = rustls_server_config(cert, key);
