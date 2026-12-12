@@ -2,8 +2,11 @@
 
 ## Unreleased
 
-- Finish graceful shutdown as soon as the last connection closes and honor a zero shutdown timeout immediately.
-- Reject a zero connection limit in `ServerBuilder::max_concurrent_connections()` with a panic.
+## 2.10.1
+
+- Finish graceful shutdown as soon as the last connection closes instead of polling periodically.
+- Honor a zero shutdown timeout immediately.
+- Panic when setting `ServerBuilder::max_concurrent_connections()` to `0`.
 
 ## 2.10.0
 
