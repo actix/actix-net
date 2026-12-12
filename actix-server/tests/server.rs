@@ -919,9 +919,10 @@ async fn graceful_shutdown_completes_when_last_connection_closes() {
     let (mut server, addr, first) = server_with_active_connection(60).await;
     let last = connect_and_wait_for_service(addr).await;
 
-    let completion = server.handle().stop(true);
     let waker = noop_waker();
     let mut cx = Context::from_waker(&waker);
+
+    let mut completion = Box::pin(server.handle().stop(true));
     assert_pending!(server.poll_unpin(&mut cx));
 
     // The worker must keep serving the remaining connection.
@@ -938,20 +939,23 @@ async fn graceful_shutdown_completes_when_last_connection_closes() {
         .await
         .expect("Shutdown should finish without waiting for the next one-second check")
         .unwrap();
-    assert!(completion.now_or_never().is_some());
+    assert_ready!(completion.poll_unpin(&mut cx));
 }
 
 #[tokio::test]
 async fn zero_shutdown_timeout_closes_active_connection_promptly() {
     let (server, _, mut client) = server_with_active_connection(0).await;
-    let completion = server.handle().stop(true);
+    let waker = noop_waker();
+    let mut cx = Context::from_waker(&waker);
+
+    let mut completion = Box::pin(server.handle().stop(true));
 
     server
         .timeout(Duration::from_millis(500))
         .await
         .expect("A zero shutdown timeout should not wait for the client")
         .unwrap();
-    assert!(completion.now_or_never().is_some());
+    assert_ready!(completion.poll_unpin(&mut cx));
 
     let bytes = client
         .read(&mut [0; 1])
