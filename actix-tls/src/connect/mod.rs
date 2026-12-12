@@ -9,7 +9,7 @@
 //! 1. Wrap the stream and perform connect handshake with remote peer.
 //! 1. Return wrapped stream type that implements `AsyncRead` and `AsyncWrite`.
 //!
-//! [`TcpStream`]: actix_rt::net::TcpStream
+//! [`TcpStream`]: tokio::net::TcpStream
 
 mod connect_addrs;
 mod connection;

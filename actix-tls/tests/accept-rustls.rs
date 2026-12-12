@@ -10,7 +10,6 @@ use core::future::ready;
 use std::io::Write;
 use std::{io::BufReader, sync::mpsc, time::Duration};
 
-use actix_rt::net::TcpStream;
 use actix_server::TestServer;
 use actix_service::ServiceFactoryExt as _;
 use actix_tls::accept::{
@@ -19,6 +18,7 @@ use actix_tls::accept::{
 };
 use rustls_pemfile::{certs, pkcs8_private_keys};
 use rustls_pki_types_1::PrivateKeyDer;
+use tokio::net::TcpStream;
 use tokio_rustls_026::rustls::crypto::aws_lc_rs;
 
 fn new_cert_and_key() -> (String, String) {

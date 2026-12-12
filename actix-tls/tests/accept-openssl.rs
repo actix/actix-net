@@ -10,7 +10,6 @@
 use core::future::ready;
 use std::{io::Write as _, sync::Arc};
 
-use actix_rt::net::TcpStream;
 use actix_server::TestServer;
 use actix_service::ServiceFactoryExt as _;
 use actix_tls::{
@@ -18,6 +17,7 @@ use actix_tls::{
     connect::rustls_0_23::reexports::ClientConfig,
 };
 use rustls_pki_types_1::ServerName;
+use tokio::net::TcpStream;
 use tokio_rustls_026::rustls::{crypto::aws_lc_rs, RootCertStore};
 
 fn new_cert_and_key() -> (String, String) {

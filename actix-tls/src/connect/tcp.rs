@@ -12,9 +12,9 @@ use std::{
     task::{Context, Poll},
 };
 
-use actix_rt::net::{TcpSocket, TcpStream};
 use actix_service::{Service, ServiceFactory};
 use futures_core::ready;
+use tokio::net::{TcpSocket, TcpStream};
 use tokio_util::sync::ReusableBoxFuture;
 use tracing::{error, trace};
 

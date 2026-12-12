@@ -9,9 +9,9 @@ use std::{
     vec::IntoIter,
 };
 
-use actix_rt::task::{spawn_blocking, JoinHandle};
 use actix_service::{Service, ServiceFactory};
 use futures_core::{future::LocalBoxFuture, ready};
+use tokio::task::{spawn_blocking, JoinHandle};
 use tracing::trace;
 
 use super::{ConnectError, ConnectInfo, Host, Resolve};
