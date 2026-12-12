@@ -7,37 +7,37 @@ workflows:
         - 'actions-rust-lang/setup-rust-toolchain@v2.0.1'
         - 'actions/checkout@v7.0.1'
         - 'codspeedhq/action@v5.8.0'
-        - 'taiki-e/install-action@v2.90.8'
+        - 'taiki-e/install-action@v2.90.11'
     '.github/workflows/ci-post-merge.yml':
         - 'actions-rust-lang/setup-rust-toolchain@v2.0.1'
         - 'ilammy/setup-nasm@v1.5.2'
         - 'rui314/setup-mold@main'
-        - 'taiki-e/install-action@v2.90.8'
+        - 'taiki-e/install-action@v2.90.11'
         - 'useblacksmith/checkout@v1.8.3'
     '.github/workflows/ci.yml':
         - 'actions-rust-lang/setup-rust-toolchain@v2.0.1'
         - 'ilammy/setup-nasm@v1.5.2'
         - 'rui314/setup-mold@main'
-        - 'taiki-e/install-action@v2.90.8'
+        - 'taiki-e/install-action@v2.90.11'
         - 'useblacksmith/checkout@v1.8.3'
     '.github/workflows/coverage.yml':
         - 'actions-rust-lang/setup-rust-toolchain@v2.0.1'
         - 'codecov/codecov-action@v7.1.1'
-        - 'taiki-e/install-action@v2.90.8'
+        - 'taiki-e/install-action@v2.90.11'
         - 'useblacksmith/checkout@v1.8.3'
     '.github/workflows/lint.yml':
         - 'actions-rust-lang/setup-rust-toolchain@v2.0.1'
-        - 'embarkstudios/cargo-deny-action@v2.1.3'
+        - 'embarkstudios/cargo-deny-action@v2.1.5'
         - 'giraffate/clippy-action@v1.0.1'
         - 'taiki-e/cache-cargo-install-action@v3.0.8'
-        - 'taiki-e/install-action@v2.90.8'
+        - 'taiki-e/install-action@v2.90.11'
         - 'useblacksmith/checkout@v1.8.3'
         - 'zizmorcore/zizmor-action@v0.9.2'
     '.github/workflows/release.yml':
         - 'actions-rust-lang/setup-rust-toolchain@v2.0.1'
         - 'actions/checkout@v7.0.1'
         - 'nicknovitski/nix-develop@v1.2.1'
-        - 'nixbuild/nix-quick-install-action@v35'
+        - 'nixbuild/nix-quick-install-action@v36'
         - 'release-plz/action@v0.5.148'
 dependencies:
     'actions-rust-lang/setup-rust-toolchain@v2.0.1':
@@ -87,9 +87,9 @@ dependencies:
         uses:
             - 'actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7'
             - 'actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd'
-    'embarkstudios/cargo-deny-action@v2.1.3':
-        ref: 'v2.1.3'
-        commit: 'sha1-17aeb3c839e42274e2b8adf721c8c65edfdc74dd'
+    'embarkstudios/cargo-deny-action@v2.1.5':
+        ref: 'v2.1.5'
+        commit: 'sha1-bb119f768ea239e765aeaef5769558d4f21213aa'
         owner_id: 44887257
         repo_id: 228054692
     'giraffate/clippy-action@v1.0.1':
@@ -112,9 +112,9 @@ dependencies:
         commit: 'sha1-9be7cfb4b10451d3390a75dc18ad0465bed4932a'
         owner_id: 151337
         repo_id: 706956179
-    'nixbuild/nix-quick-install-action@v35':
-        ref: 'v35'
-        commit: 'sha1-9f63be77f412a248c9d9a65a4c82cf066cdf8f0c'
+    'nixbuild/nix-quick-install-action@v36':
+        ref: 'v36'
+        commit: 'sha1-e0ea8f6061c766e5c1d927cea8be769a1c5108a9'
         owner_id: 60610456
         repo_id: 296639338
     'release-plz/action@v0.5.148':
@@ -153,9 +153,9 @@ dependencies:
         commit: 'sha1-1919c4a95903d2c33e4a221102edca87309fc14b'
         owner_id: 43724913
         repo_id: 442947557
-    'taiki-e/install-action@v2.90.8':
-        ref: 'v2.90.8'
-        commit: 'sha1-fe3acb53a98b62c772db35de75ce0e4595e7ca8c'
+    'taiki-e/install-action@v2.90.11':
+        ref: 'v2.90.11'
+        commit: 'sha1-073e1fd0bc889c9aee68dbaaa927cde1b5653a83'
         owner_id: 43724913
         repo_id: 442947557
     'useblacksmith/checkout@v1.8.3':
