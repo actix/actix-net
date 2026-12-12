@@ -14,7 +14,6 @@ use std::{
 
 use actix_rt::net::ActixStream;
 use actix_service::{Service, ServiceFactory};
-use actix_utils::counter::{Counter, CounterGuard};
 use openssl::ssl::{Error, Ssl, SslAcceptor};
 use pin_project_lite::pin_project;
 use tokio::{
@@ -22,7 +21,10 @@ use tokio::{
     time::{sleep, Sleep},
 };
 
-use super::{TlsError, DEFAULT_TLS_HANDSHAKE_TIMEOUT, MAX_CONN_COUNTER};
+use super::{
+    limit::{HandshakeLimit, HandshakePermit},
+    TlsError, DEFAULT_TLS_HANDSHAKE_TIMEOUT,
+};
 
 pub mod reexports {
     //! Re-exports from `openssl` that are useful for acceptors.
@@ -132,22 +134,18 @@ impl<IO: ActixStream> ServiceFactory<IO> for Acceptor {
     type Future = FutReady<Result<Self::Service, Self::InitError>>;
 
     fn new_service(&self, _: ()) -> Self::Future {
-        let res = MAX_CONN_COUNTER.with(|conns| {
-            Ok(AcceptorService {
-                acceptor: self.acceptor.clone(),
-                conns: conns.clone(),
-                handshake_timeout: self.handshake_timeout,
-            })
-        });
-
-        ready(res)
+        ready(Ok(AcceptorService {
+            acceptor: self.acceptor.clone(),
+            limit: HandshakeLimit::current(),
+            handshake_timeout: self.handshake_timeout,
+        }))
     }
 }
 
 /// OpenSSL based acceptor service.
 pub struct AcceptorService {
     acceptor: SslAcceptor,
-    conns: Counter,
+    limit: HandshakeLimit,
     handshake_timeout: Duration,
 }
 
@@ -157,11 +155,7 @@ impl<IO: ActixStream> Service<IO> for AcceptorService {
     type Future = AcceptFut<IO>;
 
     fn poll_ready(&self, ctx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        if self.conns.available(ctx) {
-            Poll::Ready(Ok(()))
-        } else {
-            Poll::Pending
-        }
+        self.limit.poll_ready(ctx)
     }
 
     fn call(&self, io: IO) -> Self::Future {
@@ -169,7 +163,7 @@ impl<IO: ActixStream> Service<IO> for AcceptorService {
         let ssl = Ssl::new(ssl_ctx).expect("Provided SSL acceptor was invalid.");
 
         AcceptFut {
-            _guard: self.conns.get(),
+            _guard: self.limit.acquire(),
             timeout: sleep(self.handshake_timeout),
             stream: Some(tokio_openssl::SslStream::new(ssl, io).unwrap()),
         }
@@ -183,7 +177,7 @@ pin_project! {
         stream: Option<tokio_openssl::SslStream<IO>>,
         #[pin]
         timeout: Sleep,
-        _guard: CounterGuard,
+        _guard: HandshakePermit,
     }
 }
 

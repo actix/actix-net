@@ -13,7 +13,6 @@ use std::{
 
 use actix_rt::net::ActixStream;
 use actix_service::{Service, ServiceFactory};
-use actix_utils::counter::Counter;
 use futures_core::future::LocalBoxFuture;
 use tokio::{
     io::{AsyncRead, AsyncWrite, ReadBuf, Ready},
@@ -21,7 +20,7 @@ use tokio::{
 };
 use tokio_native_tls::{native_tls::Error, TlsAcceptor};
 
-use super::{TlsError, DEFAULT_TLS_HANDSHAKE_TIMEOUT, MAX_CONN_COUNTER};
+use super::{limit::HandshakeLimit, TlsError, DEFAULT_TLS_HANDSHAKE_TIMEOUT};
 
 pub mod reexports {
     //! Re-exports from `native-tls` that are useful for acceptors.
@@ -128,22 +127,18 @@ impl<IO: ActixStream + 'static> ServiceFactory<IO> for Acceptor {
     type Future = FutReady<Result<Self::Service, Self::InitError>>;
 
     fn new_service(&self, _: ()) -> Self::Future {
-        let res = MAX_CONN_COUNTER.with(|conns| {
-            Ok(AcceptorService {
-                acceptor: self.acceptor.clone(),
-                conns: conns.clone(),
-                handshake_timeout: self.handshake_timeout,
-            })
-        });
-
-        ready(res)
+        ready(Ok(AcceptorService {
+            acceptor: self.acceptor.clone(),
+            limit: HandshakeLimit::current(),
+            handshake_timeout: self.handshake_timeout,
+        }))
     }
 }
 
 /// Native-TLS based acceptor service.
 pub struct AcceptorService {
     acceptor: TlsAcceptor,
-    conns: Counter,
+    limit: HandshakeLimit,
     handshake_timeout: Duration,
 }
 
@@ -153,15 +148,11 @@ impl<IO: ActixStream + 'static> Service<IO> for AcceptorService {
     type Future = LocalBoxFuture<'static, Result<Self::Response, Self::Error>>;
 
     fn poll_ready(&self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        if self.conns.available(cx) {
-            Poll::Ready(Ok(()))
-        } else {
-            Poll::Pending
-        }
+        self.limit.poll_ready(cx)
     }
 
     fn call(&self, io: IO) -> Self::Future {
-        let guard = self.conns.get();
+        let guard = self.limit.acquire();
         let acceptor = self.acceptor.clone();
 
         let dur = self.handshake_timeout;
