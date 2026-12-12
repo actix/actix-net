@@ -27,7 +27,6 @@ use std::{
     },
 };
 
-use actix_rt::net::TcpStream;
 use actix_server::Server;
 use actix_service::ServiceFactoryExt as _;
 use actix_tls::accept::rustls_0_23::{Acceptor as RustlsAcceptor, TlsStream};
@@ -36,6 +35,7 @@ use itertools::Itertools as _;
 use rustls::server::ServerConfig;
 use rustls_pemfile::{certs, rsa_private_keys};
 use rustls_pki_types_1::PrivateKeyDer;
+use tokio::net::TcpStream;
 use tokio_rustls_026::rustls;
 use tracing::{info, level_filters::LevelFilter};
 use tracing_subscriber::EnvFilter;

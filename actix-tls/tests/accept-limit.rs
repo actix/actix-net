@@ -4,14 +4,13 @@
 
 use std::{net, sync::mpsc, task::Context, thread, time::Duration};
 
-use actix_rt::net::TcpStream;
 use actix_service::{Service, ServiceFactory};
 use actix_tls::accept::{
     max_concurrent_tls_connect,
     rustls_0_23::{reexports::ServerConfig, Acceptor, AcceptorService},
 };
 use futures_util::poll;
-use tokio::runtime::LocalRuntime;
+use tokio::{net::TcpStream, runtime::LocalRuntime};
 use tokio_rustls_026::rustls::crypto::aws_lc_rs;
 use tokio_test::{assert_pending, assert_ready_ok};
 

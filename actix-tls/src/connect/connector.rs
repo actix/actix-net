@@ -5,9 +5,9 @@ use std::{
     task::{Context, Poll},
 };
 
-use actix_rt::net::TcpStream;
 use actix_service::{Service, ServiceFactory};
 use futures_core::ready;
+use tokio::net::TcpStream;
 
 use super::{
     error::ConnectError,
