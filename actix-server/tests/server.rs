@@ -876,33 +876,31 @@ async fn dropped_server_releases_listener() {
         net::TcpListener::bind(addr).expect("Listener should close before drop returns");
 }
 
-fn basic_ready_server() -> (Server, SocketAddr) {
-    let addr = unused_addr();
-    let server = Server::build()
+async fn server_with_active_connection(shutdown_timeout: u64) -> (Server, SocketAddr, TcpStream) {
+    let (listener, addr) = TestServer::unused_listener();
+    let mut server = Server::build()
         .workers(1)
         .disable_signals()
-        .shutdown_timeout(60)
-        .bind("test", addr, || {
+        .shutdown_timeout(shutdown_timeout)
+        .listen("test", listener, || {
             fn_service(|mut stream: TcpStream| async move {
                 stream.write_all(b"ready").await.unwrap();
-                pending::<()>().await;
-                drop(stream);
+                let _ = stream.read(&mut [0; 1]).await;
                 Ok::<_, ()>(())
             })
         })
         .unwrap()
         .run();
 
-    (server, addr)
-}
-
-#[tokio::test]
-async fn dropped_server_interrupts_graceful_shutdown() {
-    let (mut server, addr) = basic_ready_server();
-
     let waker = noop_waker();
     let mut cx = Context::from_waker(&waker);
     assert_pending!(server.poll_unpin(&mut cx));
+
+    let client = connect_and_wait_for_service(addr).await;
+    (server, addr, client)
+}
+
+async fn connect_and_wait_for_service(addr: SocketAddr) -> TcpStream {
     let mut client = TcpStream::connect(addr).await.unwrap();
     let mut ready = [0; 5];
     client
@@ -912,6 +910,67 @@ async fn dropped_server_interrupts_graceful_shutdown() {
         .expect("Service should start")
         .unwrap();
     assert_eq!(&ready, b"ready");
+
+    client
+}
+
+#[tokio::test]
+async fn graceful_shutdown_completes_when_last_connection_closes() {
+    let (mut server, addr, first) = server_with_active_connection(60).await;
+    let last = connect_and_wait_for_service(addr).await;
+
+    let waker = noop_waker();
+    let mut cx = Context::from_waker(&waker);
+
+    let mut completion = Box::pin(server.handle().stop(true));
+    assert_pending!(server.poll_unpin(&mut cx));
+
+    // The worker must keep serving the remaining connection.
+    drop(first);
+    assert!((&mut server)
+        .timeout(Duration::from_millis(100))
+        .await
+        .is_err());
+
+    drop(last);
+
+    server
+        .timeout(Duration::from_millis(500))
+        .await
+        .expect("Shutdown should finish without waiting for the next one-second check")
+        .unwrap();
+    assert_ready!(completion.poll_unpin(&mut cx));
+}
+
+#[tokio::test]
+async fn zero_shutdown_timeout_closes_active_connection_promptly() {
+    let (server, _, mut client) = server_with_active_connection(0).await;
+    let waker = noop_waker();
+    let mut cx = Context::from_waker(&waker);
+
+    let mut completion = Box::pin(server.handle().stop(true));
+
+    server
+        .timeout(Duration::from_millis(500))
+        .await
+        .expect("A zero shutdown timeout should not wait for the client")
+        .unwrap();
+    assert_ready!(completion.poll_unpin(&mut cx));
+
+    let bytes = client
+        .read(&mut [0; 1])
+        .timeout(Duration::from_secs(5))
+        .await
+        .expect("The worker should close the active connection")
+        .unwrap();
+    assert_eq!(bytes, 0);
+}
+
+#[tokio::test]
+async fn dropped_server_interrupts_graceful_shutdown() {
+    let (mut server, addr, mut client) = server_with_active_connection(60).await;
+    let waker = noop_waker();
+    let mut cx = Context::from_waker(&waker);
 
     let completion = server.handle().stop(true);
     // Process the stop request, leaving shutdown pending on the active connection.
@@ -934,20 +993,9 @@ async fn dropped_server_interrupts_graceful_shutdown() {
 
 #[tokio::test]
 async fn non_graceful_shutdown_completes_before_server_drop() {
-    let (mut server, addr) = basic_ready_server();
-
+    let (mut server, addr, mut client) = server_with_active_connection(60).await;
     let waker = noop_waker();
     let mut cx = Context::from_waker(&waker);
-    assert_pending!(server.poll_unpin(&mut cx));
-    let mut client = TcpStream::connect(addr).await.unwrap();
-    let mut ready = [0; 5];
-    client
-        .read_exact(&mut ready)
-        .timeout(Duration::from_secs(5))
-        .await
-        .expect("Service should start")
-        .unwrap();
-    assert_eq!(&ready, b"ready");
 
     let mut completion = Box::pin(server.handle().stop(false));
     assert_ready_ok!(server.poll_unpin(&mut cx));

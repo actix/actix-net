@@ -1,4 +1,5 @@
 use std::{
+    cell::Cell,
     future::Future,
     io, mem,
     num::NonZeroUsize,
@@ -8,13 +9,13 @@ use std::{
         atomic::{AtomicUsize, Ordering},
         mpsc, Arc,
     },
-    task::{Context, Poll},
+    task::{Context, Poll, Waker},
     time::Duration,
 };
 
 use actix_rt::{
     spawn,
-    time::{sleep, Instant, Sleep},
+    time::{sleep, Sleep},
     Arbiter, ArbiterHandle, System,
 };
 use futures_core::{future::LocalBoxFuture, ready};
@@ -35,7 +36,6 @@ use crate::{
 
 // Based on the default maximum blocking thread count of a Tokio runtime.
 const DEFAULT_BLOCKING_THREAD_BUDGET: usize = 512;
-const SHUTDOWN_POLL_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Stop worker message. Returns `true` on successful graceful shutdown
 /// and `false` if some connections still alive when shutdown execute.
@@ -81,25 +81,16 @@ fn handle_pair(
 /// that worker's counter. If the increment reaches the connection limit, it marks the worker
 /// unavailable and stops sending it connections until the worker reports that capacity is available.
 ///
-/// # Counter Offset
-///
-/// The raw counter starts at one and remains one higher than the actual connection count.
-///
 /// # Restoring Worker Availability
 ///
-/// When a decrement takes the connection count below the limit (signalled by the return value of
-/// [`dec`]), the worker queues a `WorkerAvailable` notification in `WakerQueue` and wakes the
-/// accept thread through `mio::Waker`. The accept thread updates its cached availability flag and
-/// resumes accepting connections unless the server is paused. Further decrements below the limit do
-/// not need to wake the accept thread.
+/// When the connection count drops below the limit, the worker queues a `WorkerAvailable`
+/// notification in `WakerQueue` and wakes the accept thread through `mio::Waker`. The accept thread
+/// updates its cached availability flag and resumes accepting connections unless the server is
+/// paused. Further decrements below the limit do not need to wake the accept thread.
 ///
 /// [`Availability`]: crate::availability::Availability
-/// [`dec`]: Self::dec
 #[derive(Clone)]
 pub(crate) struct Counter {
-    /// Raw counter value.
-    ///
-    /// Always one higher than the actual connection count.
     counter: Arc<AtomicUsize>,
 
     /// The connection limit.
@@ -109,7 +100,7 @@ pub(crate) struct Counter {
 impl Counter {
     pub(crate) fn new(limit: usize) -> Self {
         Self {
-            counter: Arc::new(AtomicUsize::new(1)),
+            counter: Arc::new(AtomicUsize::new(0)),
             limit,
         }
     }
@@ -121,65 +112,78 @@ impl Counter {
     pub(crate) fn inc(&self) -> bool {
         let prev = self.counter.fetch_add(1, Ordering::Relaxed);
 
-        prev != self.limit
+        prev + 1 < self.limit
     }
 
-    /// Decrements the counter by one.
-    ///
-    /// Returns true when connection count drops below the limit.
+    /// Decrements the counter and returns the previous connection count.
     #[inline(always)]
-    pub(crate) fn dec(&self) -> bool {
-        let prev = self.counter.fetch_sub(1, Ordering::Relaxed);
-
-        Some(prev) == self.limit.checked_add(1)
+    pub(crate) fn dec(&self) -> usize {
+        self.counter.fetch_sub(1, Ordering::Relaxed)
     }
 
     /// Returns number of connections currently being handled.
     pub(crate) fn total(&self) -> usize {
-        self.counter.load(Ordering::SeqCst) - 1
+        self.counter.load(Ordering::Relaxed)
     }
 }
 
-pub(crate) struct WorkerCounter {
+struct WorkerCounter {
     idx: usize,
-    inner: Rc<(WakerQueue, Counter)>,
-}
-
-impl Clone for WorkerCounter {
-    fn clone(&self) -> Self {
-        Self {
-            idx: self.idx,
-            inner: self.inner.clone(),
-        }
-    }
+    waker_queue: WakerQueue,
+    counter: Counter,
+    shutdown_waker: Cell<Option<Waker>>,
 }
 
 impl WorkerCounter {
-    pub(crate) fn new(idx: usize, waker_queue: WakerQueue, counter: Counter) -> Self {
-        Self {
+    fn new(idx: usize, waker_queue: WakerQueue, counter: Counter) -> Rc<Self> {
+        Rc::new(Self {
             idx,
-            inner: Rc::new((waker_queue, counter)),
-        }
+            waker_queue,
+            counter,
+            shutdown_waker: Cell::new(None),
+        })
     }
 
     #[inline(always)]
-    pub(crate) fn guard(&self) -> WorkerCounterGuard {
+    fn guard(self: &Rc<Self>) -> WorkerCounterGuard {
         WorkerCounterGuard(self.clone())
     }
 
+    fn release(&self) {
+        let prev = self.counter.dec();
+
+        if prev == self.counter.limit {
+            self.waker_queue
+                .wake(WakerInterest::WorkerAvailable(self.idx));
+        }
+
+        if prev == 1 {
+            if let Some(waker) = self.shutdown_waker.take() {
+                waker.wake();
+            }
+        }
+    }
+
     fn total(&self) -> usize {
-        self.inner.1.total()
+        self.counter.total()
+    }
+
+    fn poll_drained(&self, cx: &Context<'_>) -> Poll<()> {
+        if self.total() == 0 {
+            return Poll::Ready(());
+        }
+
+        // Only this worker drops guards, so none can drop between the check and registration.
+        self.shutdown_waker.set(Some(cx.waker().clone()));
+        Poll::Pending
     }
 }
 
-pub(crate) struct WorkerCounterGuard(WorkerCounter);
+pub(crate) struct WorkerCounterGuard(Rc<WorkerCounter>);
 
 impl Drop for WorkerCounterGuard {
     fn drop(&mut self) {
-        let (waker_queue, counter) = &*self.0.inner;
-        if counter.dec() {
-            waker_queue.wake(WakerInterest::WorkerAvailable(self.0.idx));
-        }
+        self.0.release();
     }
 }
 
@@ -240,7 +244,7 @@ pub(crate) struct ServerWorker {
     // It must be dropped as soon as ServerWorker dropping.
     conn_rx: UnboundedReceiver<Conn>,
     stop_rx: UnboundedReceiver<Stop>,
-    counter: WorkerCounter,
+    counter: Rc<WorkerCounter>,
     services: Box<[WorkerService]>,
     factories: Box<[Box<dyn InternalServiceFactory>]>,
     state: WorkerState,
@@ -581,11 +585,8 @@ struct Restart {
 
 /// State necessary for server shutdown.
 struct Shutdown {
-    // Interval for checking the shutdown progress.
-    timer: Pin<Box<Sleep>>,
-
-    /// Start time of shutdown.
-    start_from: Instant,
+    /// Time left for active connections to finish.
+    timeout: Pin<Box<Sleep>>,
 
     /// Notify caller of the shutdown outcome (graceful/force).
     tx: oneshot::Sender<bool>,
@@ -603,8 +604,8 @@ impl Future for ServerWorker {
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let this = self.as_mut().get_mut();
 
-        // `StopWorker` message handler
-        if let Poll::Ready(Some(Stop { graceful, tx })) = this.stop_rx.poll_recv(cx) {
+        // Poll again after a graceful stop so dropping the server can force shutdown.
+        while let Poll::Ready(Some(Stop { graceful, tx })) = this.stop_rx.poll_recv(cx) {
             let num = this.counter.total();
             if num == 0 {
                 info!("shutting down idle worker");
@@ -615,8 +616,7 @@ impl Future for ServerWorker {
                 this.shutdown(false);
 
                 this.state = WorkerState::Shutdown(Shutdown {
-                    timer: Box::pin(sleep(SHUTDOWN_POLL_INTERVAL)),
-                    start_from: Instant::now(),
+                    timeout: Box::pin(sleep(this.shutdown_timeout)),
                     tx,
                 });
             } else {
@@ -667,37 +667,22 @@ impl Future for ServerWorker {
             }
 
             WorkerState::Shutdown(ref mut shutdown) => {
-                // drop all pending connections in rx channel.
+                // The accept thread already counted each queued connection.
                 while let Poll::Ready(Some(conn)) = this.conn_rx.poll_recv(cx) {
-                    // WorkerCounterGuard is needed as Accept thread has incremented counter.
-                    // It's guard's job to decrement the counter together with drop of Conn.
-                    let guard = this.counter.guard();
-                    drop((conn, guard));
+                    drop(conn);
+                    this.counter.release();
                 }
 
-                // Wait until the next shutdown check.
-                ready!(shutdown.timer.as_mut().poll(cx));
-
-                if this.counter.total() == 0 {
-                    // graceful shutdown
-                    if let WorkerState::Shutdown(shutdown) = mem::take(&mut this.state) {
-                        let _ = shutdown.tx.send(true);
-                    }
-
-                    Poll::Ready(())
-                } else if shutdown.start_from.elapsed() >= this.shutdown_timeout {
-                    // timeout forceful shutdown
-                    if let WorkerState::Shutdown(shutdown) = mem::take(&mut this.state) {
-                        let _ = shutdown.tx.send(false);
-                    }
-
-                    Poll::Ready(())
-                } else {
-                    // Schedule the next shutdown check.
-                    let time = Instant::now() + SHUTDOWN_POLL_INTERVAL;
-                    shutdown.timer.as_mut().reset(time);
-                    shutdown.timer.as_mut().poll(cx)
+                let drained = this.counter.poll_drained(cx).is_ready();
+                if !drained {
+                    ready!(shutdown.timeout.as_mut().poll(cx));
                 }
+
+                if let WorkerState::Shutdown(shutdown) = mem::take(&mut this.state) {
+                    let _ = shutdown.tx.send(drained);
+                }
+
+                Poll::Ready(())
             }
 
             // actively poll stream and handle worker command
@@ -850,7 +835,7 @@ mod tests {
 
         assert!(counter.inc());
         assert_eq!(counter.total(), 1);
-        assert!(!counter.dec());
+        assert_eq!(counter.dec(), 1);
         assert_eq!(counter.total(), 0);
     }
 
