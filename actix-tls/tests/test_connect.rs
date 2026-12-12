@@ -14,7 +14,6 @@ use actix_tls::connect::{ConnectError, ConnectInfo, Connection, Connector, Host}
 use bytes::Bytes;
 use futures_util::sink::SinkExt as _;
 
-#[cfg(feature = "openssl")]
 #[actix_rt::test]
 async fn test_string() {
     let srv = TestServer::start(|| {
@@ -28,23 +27,6 @@ async fn test_string() {
     let connector = Connector::default().service();
     let addr = format!("localhost:{}", srv.port());
     let con = connector.call(addr.into()).await.unwrap();
-    assert_eq!(con.peer_addr().unwrap(), srv.addr());
-}
-
-#[cfg(feature = "rustls-0_23")]
-#[actix_rt::test]
-async fn test_rustls_string() {
-    let srv = TestServer::start(|| {
-        fn_service(|io: TcpStream| async {
-            let mut framed = Framed::new(io, BytesCodec);
-            framed.send(Bytes::from_static(b"test")).await?;
-            Ok::<_, io::Error>(())
-        })
-    });
-
-    let conn = Connector::default().service();
-    let addr = format!("localhost:{}", srv.port());
-    let con = conn.call(addr.into()).await.unwrap();
     assert_eq!(con.peer_addr().unwrap(), srv.addr());
 }
 
@@ -96,9 +78,9 @@ async fn service_factory() {
     assert_eq!(con.unwrap().peer_addr().unwrap(), srv.addr());
 }
 
-#[cfg(all(feature = "openssl", feature = "uri"))]
+#[cfg(feature = "uri")]
 #[actix_rt::test]
-async fn test_openssl_uri() {
+async fn test_uri_http_0_2() {
     let srv = TestServer::start(|| {
         fn_service(|io: TcpStream| async {
             let mut framed = Framed::new(io, BytesCodec);
@@ -113,26 +95,9 @@ async fn test_openssl_uri() {
     assert_eq!(con.peer_addr().unwrap(), srv.addr());
 }
 
-#[cfg(all(feature = "rustls-0_23", feature = "uri"))]
+#[cfg(feature = "uri")]
 #[actix_rt::test]
-async fn test_rustls_uri_http1() {
-    let srv = TestServer::start(|| {
-        fn_service(|io: TcpStream| async {
-            let mut framed = Framed::new(io, BytesCodec);
-            framed.send(Bytes::from_static(b"test")).await?;
-            Ok::<_, io::Error>(())
-        })
-    });
-
-    let conn = Connector::default().service();
-    let addr = http_1::Uri::try_from(format!("https://localhost:{}", srv.port())).unwrap();
-    let con = conn.call(addr.into()).await.unwrap();
-    assert_eq!(con.peer_addr().unwrap(), srv.addr());
-}
-
-#[cfg(all(feature = "rustls-0_23", feature = "uri"))]
-#[actix_rt::test]
-async fn test_rustls_uri() {
+async fn test_uri_http_1() {
     let srv = TestServer::start(|| {
         fn_service(|io: TcpStream| async {
             let mut framed = Framed::new(io, BytesCodec);

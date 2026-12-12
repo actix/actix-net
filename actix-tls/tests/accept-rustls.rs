@@ -6,8 +6,6 @@
 extern crate tls_openssl as openssl;
 
 use core::future::ready;
-#[cfg(all(feature = "connect", feature = "openssl"))]
-use std::io::Write;
 use std::{io::BufReader, sync::mpsc, time::Duration};
 
 use actix_rt::net::TcpStream;
@@ -56,28 +54,10 @@ fn rustls_server_config(cert: String, key: String) -> ServerConfig {
 }
 
 #[cfg(all(feature = "connect", feature = "openssl"))]
-fn openssl_connector(
-    cert: String,
-    key: String,
-) -> actix_tls::connect::openssl::reexports::SslConnector {
-    use actix_tls::connect::openssl::reexports::{SslConnector, SslMethod};
-    use openssl::{pkey::PKey, ssl::SslVerifyMode, x509::X509};
-
-    let cert = X509::from_pem(cert.as_bytes()).unwrap();
-    let key = PKey::private_key_from_pem(key.as_bytes()).unwrap();
-
-    let mut ssl = SslConnector::builder(SslMethod::tls()).unwrap();
-    ssl.set_verify(SslVerifyMode::NONE);
-    ssl.set_certificate(&cert).unwrap();
-    ssl.set_private_key(&key).unwrap();
-    ssl.set_alpn_protos(b"\x08http/1.1").unwrap();
-
-    ssl.build()
-}
-
-#[cfg(all(feature = "connect", feature = "openssl"))]
 #[actix_rt::test]
 async fn accepts_connections() {
+    use actix_service::Service as _;
+    use actix_tls::connect::Connection;
     let (cert, key) = new_cert_and_key();
 
     let srv = TestServer::start({
@@ -93,22 +73,56 @@ async fn accepts_connections() {
         }
     });
 
-    let sock = srv
-        .connect()
-        .expect("cannot connect to test server")
-        .into_std()
+    use actix_tls::connect::openssl::TlsConnector;
+    use openssl::{
+        ssl::{SslConnector, SslMethod},
+        x509::X509,
+    };
+
+    let mut builder = SslConnector::builder(SslMethod::tls()).unwrap();
+    builder
+        .cert_store_mut()
+        .add_cert(X509::from_pem(cert.as_bytes()).unwrap())
         .unwrap();
-    sock.set_nonblocking(false).unwrap();
+    builder.set_alpn_protos(b"\x08http/1.1").unwrap();
 
-    let connector = openssl_connector(cert, key);
+    let connector = TlsConnector::service(builder.build());
+    let conn = connector
+        .call(Connection::new("localhost", srv.connect().unwrap()))
+        .await
+        .unwrap();
+    assert_eq!(conn.hostname(), "localhost");
+    assert_eq!(conn.ssl().selected_alpn_protocol(), Some(&b"http/1.1"[..]));
+}
 
-    let mut stream = connector
-        .connect("localhost", sock)
-        .expect("TLS handshake failed");
+#[cfg(all(feature = "connect", feature = "native-tls"))]
+#[actix_rt::test]
+async fn accepts_native_tls_connector() {
+    use actix_service::Service as _;
+    use actix_tls::connect::{native_tls::TlsConnector, Connection};
+    use tokio_native_tls::native_tls;
 
-    stream.do_handshake().expect("TLS handshake failed");
+    let (cert, key) = new_cert_and_key();
+    let root = native_tls::Certificate::from_pem(cert.as_bytes()).unwrap();
+    let config = rustls_server_config(cert, key);
 
-    stream.flush().expect("TLS handshake failed");
+    let srv = TestServer::start(move || {
+        Acceptor::new(config.clone())
+            .map_err(|err| println!("Rustls error: {err:?}"))
+            .and_then(|_stream: TlsStream<TcpStream>| ready(Ok(())))
+    });
+
+    let client = native_tls::TlsConnector::builder()
+        .add_root_certificate(root)
+        .build()
+        .unwrap();
+    let connector = TlsConnector::new(client);
+    let conn = connector
+        .call(Connection::new("localhost", srv.connect().unwrap()))
+        .await
+        .unwrap();
+
+    assert_eq!(conn.hostname(), "localhost");
 }
 
 #[actix_rt::test]
