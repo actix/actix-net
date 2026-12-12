@@ -81,6 +81,28 @@ async fn new_service(acceptor: &Acceptor) -> AcceptorService {
 
 async fn assert_handshake_limit(service: &AcceptorService, limit: usize) {
     let mut cx = Context::from_waker(std::task::Waker::noop());
+    #[cfg(feature = "openssl")]
+    let openssl = {
+        use actix_tls::accept::openssl::Acceptor as OpenSslAcceptor;
+        use tls_openssl::ssl::{SslAcceptor, SslMethod};
+
+        let factory = OpenSslAcceptor::new(
+            SslAcceptor::mozilla_intermediate(SslMethod::tls())
+                .unwrap()
+                .build(),
+        );
+        <OpenSslAcceptor as ServiceFactory<TcpStream>>::new_service(&factory, ())
+            .await
+            .unwrap()
+    };
+
+    #[cfg(feature = "openssl")]
+    let openssl_ready = |cx: &mut Context<'_>| {
+        <actix_tls::accept::openssl::AcceptorService as Service<TcpStream>>::poll_ready(
+            &openssl, cx,
+        )
+    };
+
     let mut handshakes = Vec::new();
     let mut clients = Vec::new();
 
@@ -107,7 +129,14 @@ async fn assert_handshake_limit(service: &AcceptorService, limit: usize) {
         service, &mut cx
     ));
 
+    // Both backends must share capacity, even after a configuration change.
+    #[cfg(feature = "openssl")]
+    assert_pending!(openssl_ready(&mut cx));
+
     drop(handshakes.pop());
+
+    #[cfg(feature = "openssl")]
+    assert_ready_ok!(openssl_ready(&mut cx));
 
     assert_ready_ok!(<AcceptorService as Service<TcpStream>>::poll_ready(
         service, &mut cx

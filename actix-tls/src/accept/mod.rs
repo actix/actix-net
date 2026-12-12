@@ -9,6 +9,16 @@ use std::{
 
 use actix_utils::counter::Counter;
 
+#[cfg(any(
+    feature = "openssl",
+    feature = "rustls-0_20",
+    feature = "rustls-0_21",
+    feature = "rustls-0_22",
+    feature = "rustls-0_23",
+    feature = "native-tls",
+))]
+mod limit;
+
 #[cfg(feature = "openssl")]
 pub mod openssl;
 
@@ -31,7 +41,7 @@ pub mod rustls_0_23;
 #[cfg(feature = "native-tls")]
 pub mod native_tls;
 
-pub(crate) static MAX_CONN: AtomicUsize = AtomicUsize::new(256);
+static MAX_CONN: AtomicUsize = AtomicUsize::new(256);
 
 #[cfg(any(
     feature = "openssl",

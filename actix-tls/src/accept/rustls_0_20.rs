@@ -15,7 +15,6 @@ use std::{
 
 use actix_rt::net::ActixStream;
 use actix_service::{Service, ServiceFactory};
-use actix_utils::counter::{Counter, CounterGuard};
 use pin_project_lite::pin_project;
 use tokio::{
     io::{AsyncRead, AsyncWrite, ReadBuf, Ready},
@@ -24,7 +23,10 @@ use tokio::{
 use tokio_rustls::{Accept, TlsAcceptor};
 use tokio_rustls_023 as tokio_rustls;
 
-use super::{TlsError, DEFAULT_TLS_HANDSHAKE_TIMEOUT, MAX_CONN_COUNTER};
+use super::{
+    limit::{HandshakeLimit, HandshakePermit},
+    TlsError, DEFAULT_TLS_HANDSHAKE_TIMEOUT,
+};
 
 pub mod reexports {
     //! Re-exports from `rustls` that are useful for acceptors.
@@ -130,22 +132,18 @@ impl<IO: ActixStream> ServiceFactory<IO> for Acceptor {
     type Future = FutReady<Result<Self::Service, Self::InitError>>;
 
     fn new_service(&self, _: ()) -> Self::Future {
-        let res = MAX_CONN_COUNTER.with(|conns| {
-            Ok(AcceptorService {
-                acceptor: self.config.clone().into(),
-                conns: conns.clone(),
-                handshake_timeout: self.handshake_timeout,
-            })
-        });
-
-        ready(res)
+        ready(Ok(AcceptorService {
+            acceptor: self.config.clone().into(),
+            limit: HandshakeLimit::current(),
+            handshake_timeout: self.handshake_timeout,
+        }))
     }
 }
 
 /// Rustls based acceptor service.
 pub struct AcceptorService {
     acceptor: TlsAcceptor,
-    conns: Counter,
+    limit: HandshakeLimit,
     handshake_timeout: Duration,
 }
 
@@ -155,18 +153,14 @@ impl<IO: ActixStream> Service<IO> for AcceptorService {
     type Future = AcceptFut<IO>;
 
     fn poll_ready(&self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        if self.conns.available(cx) {
-            Poll::Ready(Ok(()))
-        } else {
-            Poll::Pending
-        }
+        self.limit.poll_ready(cx)
     }
 
     fn call(&self, req: IO) -> Self::Future {
         AcceptFut {
             fut: self.acceptor.accept(req),
             timeout: sleep(self.handshake_timeout),
-            _guard: self.conns.get(),
+            _guard: self.limit.acquire(),
         }
     }
 }
@@ -178,7 +172,7 @@ pin_project! {
         fut: Accept<IO>,
         #[pin]
         timeout: Sleep,
-        _guard: CounterGuard,
+        _guard: HandshakePermit,
     }
 }
 
