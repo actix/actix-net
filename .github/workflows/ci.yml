@@ -24,17 +24,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [Linux, macOS, Windows]
+        target: [Linux, macOS]
+        task: [both]
         version: [msrv, stable]
         event: ["${{ github.event_name }}"]
         # Only Linux requires an MSRV check in the merge queue.
         exclude:
           - { event: merge_group, target: macOS, version: msrv }
-          - { event: merge_group, target: Windows, version: msrv }
         include:
           - { target: Linux, os: blacksmith-2vcpu-ubuntu-2404 }
           - { target: macOS, os: blacksmith-6vcpu-macos-latest }
-          - { target: Windows, os: blacksmith-2vcpu-windows-2025 }
           - { version: msrv, toolchain: "${{ needs.read_msrv.outputs.msrv }}" }
           - { version: stable, toolchain: stable }
 
@@ -43,7 +42,7 @@ jobs:
 
     env: {}
 
-    steps:
+    steps: &build_and_test_steps
       - name: Setup Routing
         if: runner.os == 'macOS'
         run: sudo ifconfig lo0 alias 127.0.0.3
@@ -78,6 +77,7 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
         with:
           toolchain: ${{ matrix.toolchain }}
+          cache-key: ${{ runner.os == 'Windows' && matrix.task || '' }}
 
       - name: Install just, cargo-hack, cargo-nextest, cargo-ci-cache-clean
         uses: taiki-e/install-action@v2.90.11
@@ -92,26 +92,61 @@ jobs:
         run: just downgrade-for-msrv
 
       - name: check lib
-        if: runner.os != 'Linux'
+        if: runner.os != 'Linux' && matrix.task != 'test'
         run: cargo ci-check-lib
       - name: check lib
         if: runner.os == 'Linux'
         run: cargo ci-check-lib-linux
       - name: check lib
+        if: matrix.task != 'test'
         run: cargo ci-check-min
 
       - name: check full
-        if: runner.os != 'Linux'
+        if: runner.os != 'Linux' && matrix.task != 'test'
         run: cargo ci-check
       - name: check all
         if: runner.os == 'Linux'
         run: cargo ci-check-linux
 
       - name: tests
+        if: matrix.task != 'check'
         run: just test
 
       - name: CI cache clean
         run: cargo-ci-cache-clean
+
+  windows_stable:
+    name: Windows / stable / ${{ matrix.task }}
+    runs-on: blacksmith-2vcpu-windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [check, test]
+        include:
+          - { version: stable, toolchain: stable }
+    steps: *build_and_test_steps
+
+  # Keep the required check name and fail it if either Windows job fails.
+  windows_stable_result:
+    name: Windows / stable
+    needs: windows_stable
+    if: always()
+    runs-on: ubuntu-slim
+    steps:
+      - run: test "${{ needs.windows_stable.result }}" = success
+
+  windows_msrv:
+    if: github.event_name != 'merge_group'
+    needs: read_msrv
+    name: Windows / msrv / ${{ matrix.task }}
+    runs-on: blacksmith-2vcpu-windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [check, test]
+        include:
+          - { version: msrv, toolchain: "${{ needs.read_msrv.outputs.msrv }}" }
+    steps: *build_and_test_steps
 
   build_only:
     if: github.event_name == 'push'
