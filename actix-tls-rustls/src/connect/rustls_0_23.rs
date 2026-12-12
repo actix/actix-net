@@ -13,6 +13,7 @@ use std::{
 
 use actix_rt::net::ActixStream;
 use actix_service::{Service, ServiceFactory};
+use actix_tls::connect::{Connection, Host};
 use futures_core::ready;
 use rustls_pki_types_1::ServerName;
 use tokio_rustls::{
@@ -20,8 +21,6 @@ use tokio_rustls::{
     TlsConnector as RustlsTlsConnector,
 };
 use tokio_rustls_026 as tokio_rustls;
-
-use crate::connect::{Connection, Host};
 
 pub mod reexports {
     //! Re-exports from the `rustls` v0.23 ecosystem that are useful for connectors.

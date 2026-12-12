@@ -7,6 +7,10 @@ members = [
   "actix-server",
   "actix-service",
   "actix-tls",
+  "actix-tls-native-tls",
+  "actix-tls-openssl",
+  "actix-tls-rustls",
+  "actix-tls-tests",
   "actix-tracing",
   "actix-utils",
   "bytestring",
@@ -28,6 +32,9 @@ actix-rt = { path = "actix-rt" }
 actix-server = { path = "actix-server" }
 actix-service = { path = "actix-service" }
 actix-tls = { path = "actix-tls" }
+actix-tls-native-tls = { path = "actix-tls-native-tls" }
+actix-tls-openssl = { path = "actix-tls-openssl" }
+actix-tls-rustls = { path = "actix-tls-rustls" }
 actix-tracing = { path = "actix-tracing" }
 actix-utils = { path = "actix-utils" }
 bytestring = { path = "bytestring" }

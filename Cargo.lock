@@ -73,14 +73,13 @@ dependencies = [
 
 [[package]]
 name = "actix-tls"
-version = "3.6.1"
+version = "4.0.0"
 dependencies = [
  "actix-codec",
  "actix-rt",
  "actix-server",
  "actix-service",
  "actix-utils",
- "arc-swap",
  "bytes",
  "futures-core",
  "futures-util",
@@ -88,10 +87,58 @@ dependencies = [
  "http 0.2.12",
  "http 1.5.0",
  "impl-more",
- "itertools 0.14.0",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "actix-tls-native-tls"
+version = "1.0.0"
+dependencies = [
+ "actix-rt",
+ "actix-service",
+ "actix-tls",
+ "futures-core",
+ "impl-more",
+ "tokio",
+ "tokio-native-tls",
+ "tracing",
+]
+
+[[package]]
+name = "actix-tls-openssl"
+version = "1.0.0"
+dependencies = [
+ "actix-rt",
+ "actix-server",
+ "actix-service",
+ "actix-tls",
+ "arc-swap",
+ "futures-core",
+ "futures-util",
+ "impl-more",
  "openssl",
  "pin-project-lite",
- "rcgen",
+ "tokio",
+ "tokio-openssl",
+ "tracing",
+]
+
+[[package]]
+name = "actix-tls-rustls"
+version = "1.0.0"
+dependencies = [
+ "actix-rt",
+ "actix-server",
+ "actix-service",
+ "actix-tls",
+ "arc-swap",
+ "futures-core",
+ "futures-util",
+ "impl-more",
+ "itertools 0.14.0",
+ "pin-project-lite",
  "rustls 0.21.12",
  "rustls-native-certs 0.6.3",
  "rustls-native-certs 0.8.4",
@@ -99,19 +146,37 @@ dependencies = [
  "rustls-pki-types",
  "rustls-webpki 0.103.16",
  "tokio",
- "tokio-native-tls",
- "tokio-openssl",
  "tokio-rustls 0.23.4",
  "tokio-rustls 0.24.1",
  "tokio-rustls 0.25.0",
  "tokio-rustls 0.26.5",
- "tokio-test",
- "tokio-util",
  "tracing",
  "tracing-subscriber",
  "webpki-roots 0.22.6",
  "webpki-roots 0.25.4",
  "webpki-roots 0.26.11",
+]
+
+[[package]]
+name = "actix-tls-tests"
+version = "0.0.0"
+dependencies = [
+ "actix-rt",
+ "actix-server",
+ "actix-service",
+ "actix-tls",
+ "actix-tls-native-tls",
+ "actix-tls-openssl",
+ "actix-tls-rustls",
+ "futures-util",
+ "openssl",
+ "rcgen",
+ "rustls-pemfile 2.2.0",
+ "rustls-pki-types",
+ "tokio",
+ "tokio-native-tls",
+ "tokio-rustls 0.26.5",
+ "tokio-test",
 ]
 
 [[package]]

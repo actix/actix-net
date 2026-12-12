@@ -1,19 +1,12 @@
 //! Tests for Rustls acceptor.
 
-#![cfg(all(feature = "accept", feature = "rustls-0_23",))]
-
-#[cfg(feature = "openssl")]
-extern crate tls_openssl as openssl;
-
 use core::future::ready;
 use std::{io::BufReader, sync::mpsc, time::Duration};
 
 use actix_server::TestServer;
-use actix_service::ServiceFactoryExt as _;
-use actix_tls::accept::{
-    rustls_0_23::{reexports::ServerConfig, Acceptor, TlsStream},
-    TlsError,
-};
+use actix_service::{Service, ServiceFactoryExt as _};
+use actix_tls::{accept::TlsError, connect::Connection};
+use actix_tls_rustls::accept::rustls_0_23::{reexports::ServerConfig, Acceptor, TlsStream};
 use rustls_pemfile::{certs, pkcs8_private_keys};
 use rustls_pki_types_1::PrivateKeyDer;
 use tokio::net::TcpStream;
@@ -53,11 +46,8 @@ fn rustls_server_config(cert: String, key: String) -> ServerConfig {
     config
 }
 
-#[cfg(all(feature = "connect", feature = "openssl"))]
 #[actix_rt::test]
 async fn accepts_connections() {
-    use actix_service::Service as _;
-    use actix_tls::connect::Connection;
     let (cert, key) = new_cert_and_key();
 
     let srv = TestServer::start({
@@ -73,7 +63,7 @@ async fn accepts_connections() {
         }
     });
 
-    use actix_tls::connect::openssl::TlsConnector;
+    use actix_tls_openssl::connect::TlsConnector;
     use openssl::{
         ssl::{SslConnector, SslMethod},
         x509::X509,
@@ -95,11 +85,9 @@ async fn accepts_connections() {
     assert_eq!(conn.ssl().selected_alpn_protocol(), Some(&b"http/1.1"[..]));
 }
 
-#[cfg(all(feature = "connect", feature = "native-tls"))]
 #[actix_rt::test]
 async fn accepts_native_tls_connector() {
-    use actix_service::Service as _;
-    use actix_tls::connect::{native_tls::TlsConnector, Connection};
+    use actix_tls_native_tls::connect::TlsConnector;
     use tokio_native_tls::native_tls;
 
     let (cert, key) = new_cert_and_key();

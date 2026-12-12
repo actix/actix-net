@@ -14,16 +14,12 @@ use std::{
 
 use actix_rt::net::ActixStream;
 use actix_service::{Service, ServiceFactory};
+use actix_tls::accept::{HandshakeLimit, HandshakePermit, TlsError, DEFAULT_TLS_HANDSHAKE_TIMEOUT};
 use openssl::ssl::{Error, Ssl, SslAcceptor};
 use pin_project_lite::pin_project;
 use tokio::{
     io::{AsyncRead, AsyncWrite, ReadBuf, Ready},
     time::{sleep, Sleep},
-};
-
-use super::{
-    limit::{HandshakeLimit, HandshakePermit},
-    TlsError, DEFAULT_TLS_HANDSHAKE_TIMEOUT,
 };
 
 pub mod reexports {
