@@ -18,7 +18,7 @@ use actix_tls::{
     connect::rustls_0_23::reexports::ClientConfig,
 };
 use rustls_pki_types_1::ServerName;
-use tokio_rustls_026::rustls::RootCertStore;
+use tokio_rustls_026::rustls::{crypto::aws_lc_rs, RootCertStore};
 
 fn new_cert_and_key() -> (String, String) {
     let rcgen::CertifiedKey { cert, signing_key } =
@@ -97,7 +97,9 @@ mod danger {
 
 #[allow(dead_code)]
 fn rustls_connector(_cert: String, _key: String) -> ClientConfig {
-    let mut config = ClientConfig::builder()
+    let mut config = ClientConfig::builder_with_provider(aws_lc_rs::default_provider().into())
+        .with_safe_default_protocol_versions()
+        .unwrap()
         .with_root_certificates(RootCertStore::empty())
         .with_no_client_auth();
 
@@ -111,10 +113,6 @@ fn rustls_connector(_cert: String, _key: String) -> ClientConfig {
 
 #[actix_rt::test]
 async fn accepts_connections() {
-    tokio_rustls_026::rustls::crypto::aws_lc_rs::default_provider()
-        .install_default()
-        .unwrap();
-
     let (cert, key) = new_cert_and_key();
 
     let srv = TestServer::start({
