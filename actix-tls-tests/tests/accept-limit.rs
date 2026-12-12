@@ -1,15 +1,13 @@
 //! Tests for the per-thread TLS handshake limit.
 
-#![cfg(all(feature = "accept", feature = "rustls-0_23"))]
-
 use std::{net, sync::mpsc, task::Context, thread, time::Duration};
 
 use actix_service::{Service, ServiceFactory};
-use actix_tls::accept::{
-    max_concurrent_tls_connect,
-    rustls_0_23::{reexports::ServerConfig, Acceptor, AcceptorService},
-};
+use actix_tls::accept::max_concurrent_tls_connect;
+use actix_tls_openssl::accept::{Acceptor as OpenSslAcceptor, AcceptorService as OpenSslService};
+use actix_tls_rustls::accept::rustls_0_23::{reexports::ServerConfig, Acceptor, AcceptorService};
 use futures_util::poll;
+use openssl::ssl::{SslAcceptor, SslMethod};
 use tokio::{net::TcpStream, runtime::LocalRuntime};
 use tokio_rustls_026::rustls::crypto::aws_lc_rs;
 use tokio_test::{assert_pending, assert_ready_ok};
@@ -81,27 +79,16 @@ async fn new_service(acceptor: &Acceptor) -> AcceptorService {
 
 async fn assert_handshake_limit(service: &AcceptorService, limit: usize) {
     let mut cx = Context::from_waker(std::task::Waker::noop());
-    #[cfg(feature = "openssl")]
-    let openssl = {
-        use actix_tls::accept::openssl::Acceptor as OpenSslAcceptor;
-        use tls_openssl::ssl::{SslAcceptor, SslMethod};
-
-        let factory = OpenSslAcceptor::new(
-            SslAcceptor::mozilla_intermediate(SslMethod::tls())
-                .unwrap()
-                .build(),
-        );
-        <OpenSslAcceptor as ServiceFactory<TcpStream>>::new_service(&factory, ())
-            .await
+    let factory = OpenSslAcceptor::new(
+        SslAcceptor::mozilla_intermediate(SslMethod::tls())
             .unwrap()
-    };
-
-    #[cfg(feature = "openssl")]
-    let openssl_ready = |cx: &mut Context<'_>| {
-        <actix_tls::accept::openssl::AcceptorService as Service<TcpStream>>::poll_ready(
-            &openssl, cx,
-        )
-    };
+            .build(),
+    );
+    let openssl = <OpenSslAcceptor as ServiceFactory<TcpStream>>::new_service(&factory, ())
+        .await
+        .unwrap();
+    let openssl_ready =
+        |cx: &mut Context<'_>| <OpenSslService as Service<TcpStream>>::poll_ready(&openssl, cx);
 
     let mut handshakes = Vec::new();
     let mut clients = Vec::new();
@@ -129,13 +116,11 @@ async fn assert_handshake_limit(service: &AcceptorService, limit: usize) {
         service, &mut cx
     ));
 
-    // Both backends must share capacity, even after a configuration change.
-    #[cfg(feature = "openssl")]
+    // Rustls and OpenSSL must share the same slots, even after a configuration change.
     assert_pending!(openssl_ready(&mut cx));
 
     drop(handshakes.pop());
 
-    #[cfg(feature = "openssl")]
     assert_ready_ok!(openssl_ready(&mut cx));
 
     assert_ready_ok!(<AcceptorService as Service<TcpStream>>::poll_ready(

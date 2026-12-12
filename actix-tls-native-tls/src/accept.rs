@@ -1,44 +1,37 @@
-//! `rustls` v0.21 based TLS connection acceptor service.
+//! `native-tls` based TLS connection acceptor service.
 //!
 //! See [`Acceptor`] for main service factory docs.
 
 use core::future::{ready, Ready as FutReady};
 use std::{
     convert::Infallible,
-    future::Future,
     io::{self, IoSlice},
     pin::Pin,
-    sync::Arc,
     task::{Context, Poll},
     time::Duration,
 };
 
 use actix_rt::net::ActixStream;
 use actix_service::{Service, ServiceFactory};
-use pin_project_lite::pin_project;
+use actix_tls::accept::{HandshakeLimit, TlsError, DEFAULT_TLS_HANDSHAKE_TIMEOUT};
+use futures_core::future::LocalBoxFuture;
 use tokio::{
     io::{AsyncRead, AsyncWrite, ReadBuf, Ready},
-    time::{sleep, Sleep},
+    time::timeout,
 };
-use tokio_rustls::{Accept, TlsAcceptor};
-use tokio_rustls_024 as tokio_rustls;
-
-use super::{
-    limit::{HandshakeLimit, HandshakePermit},
-    TlsError, DEFAULT_TLS_HANDSHAKE_TIMEOUT,
-};
+use tokio_native_tls::{native_tls::Error, TlsAcceptor};
 
 pub mod reexports {
-    //! Re-exports from `rustls` that are useful for acceptors.
+    //! Re-exports from `native-tls` that are useful for acceptors.
 
-    pub use tokio_rustls_024::rustls::ServerConfig;
+    pub use tokio_native_tls::{native_tls::Error, TlsAcceptor};
 }
 
-/// Wraps a `rustls` based async TLS stream in order to implement [`ActixStream`].
-pub struct TlsStream<IO>(tokio_rustls::server::TlsStream<IO>);
+/// Wraps a `native-tls` based async TLS stream in order to implement [`ActixStream`].
+pub struct TlsStream<IO>(tokio_native_tls::TlsStream<IO>);
 
-impl_more::impl_from!(<IO> in tokio_rustls::server::TlsStream<IO> => TlsStream<IO>);
-impl_more::impl_deref_and_mut!(<IO> in TlsStream<IO> => tokio_rustls::server::TlsStream<IO>);
+impl_more::impl_from!(<IO> in tokio_native_tls::TlsStream<IO> => TlsStream<IO>);
+impl_more::impl_deref_and_mut!(<IO> in TlsStream<IO> => tokio_native_tls::TlsStream<IO>);
 
 impl<IO: ActixStream> AsyncRead for TlsStream<IO> {
     fn poll_read(
@@ -82,25 +75,25 @@ impl<IO: ActixStream> AsyncWrite for TlsStream<IO> {
 
 impl<IO: ActixStream> ActixStream for TlsStream<IO> {
     fn poll_read_ready(&self, cx: &mut Context<'_>) -> Poll<io::Result<Ready>> {
-        IO::poll_read_ready((**self).get_ref().0, cx)
+        IO::poll_read_ready((**self).get_ref().get_ref().get_ref(), cx)
     }
 
     fn poll_write_ready(&self, cx: &mut Context<'_>) -> Poll<io::Result<Ready>> {
-        IO::poll_write_ready((**self).get_ref().0, cx)
+        IO::poll_write_ready((**self).get_ref().get_ref().get_ref(), cx)
     }
 }
 
-/// Accept TLS connections via the `rustls` crate.
+/// Accept TLS connections via the `native-tls` crate.
 pub struct Acceptor {
-    config: Arc<reexports::ServerConfig>,
+    acceptor: TlsAcceptor,
     handshake_timeout: Duration,
 }
 
 impl Acceptor {
-    /// Constructs `rustls` based acceptor service factory.
-    pub fn new(config: reexports::ServerConfig) -> Self {
+    /// Constructs `native-tls` based acceptor service factory.
+    pub fn new(acceptor: TlsAcceptor) -> Self {
         Acceptor {
-            config: Arc::new(config),
+            acceptor,
             handshake_timeout: DEFAULT_TLS_HANDSHAKE_TIMEOUT,
         }
     }
@@ -115,17 +108,18 @@ impl Acceptor {
 }
 
 impl Clone for Acceptor {
+    #[inline]
     fn clone(&self) -> Self {
         Self {
-            config: self.config.clone(),
+            acceptor: self.acceptor.clone(),
             handshake_timeout: self.handshake_timeout,
         }
     }
 }
 
-impl<IO: ActixStream> ServiceFactory<IO> for Acceptor {
+impl<IO: ActixStream + 'static> ServiceFactory<IO> for Acceptor {
     type Response = TlsStream<IO>;
-    type Error = TlsError<io::Error, Infallible>;
+    type Error = TlsError<Error, Infallible>;
     type Config = ();
     type Service = AcceptorService;
     type InitError = ();
@@ -133,58 +127,44 @@ impl<IO: ActixStream> ServiceFactory<IO> for Acceptor {
 
     fn new_service(&self, _: ()) -> Self::Future {
         ready(Ok(AcceptorService {
-            acceptor: self.config.clone().into(),
+            acceptor: self.acceptor.clone(),
             limit: HandshakeLimit::current(),
             handshake_timeout: self.handshake_timeout,
         }))
     }
 }
 
-/// Rustls based acceptor service.
+/// Native-TLS based acceptor service.
 pub struct AcceptorService {
     acceptor: TlsAcceptor,
     limit: HandshakeLimit,
     handshake_timeout: Duration,
 }
 
-impl<IO: ActixStream> Service<IO> for AcceptorService {
+impl<IO: ActixStream + 'static> Service<IO> for AcceptorService {
     type Response = TlsStream<IO>;
-    type Error = TlsError<io::Error, Infallible>;
-    type Future = AcceptFut<IO>;
+    type Error = TlsError<Error, Infallible>;
+    type Future = LocalBoxFuture<'static, Result<Self::Response, Self::Error>>;
 
     fn poll_ready(&self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
         self.limit.poll_ready(cx)
     }
 
-    fn call(&self, req: IO) -> Self::Future {
-        AcceptFut {
-            fut: self.acceptor.accept(req),
-            timeout: sleep(self.handshake_timeout),
-            _guard: self.limit.acquire(),
-        }
-    }
-}
+    fn call(&self, io: IO) -> Self::Future {
+        let guard = self.limit.acquire();
+        let acceptor = self.acceptor.clone();
 
-pin_project! {
-    /// Accept future for Rustls service.
-    #[doc(hidden)]
-    pub struct AcceptFut<IO: ActixStream> {
-        fut: Accept<IO>,
-        #[pin]
-        timeout: Sleep,
-        _guard: HandshakePermit,
-    }
-}
+        let dur = self.handshake_timeout;
 
-impl<IO: ActixStream> Future for AcceptFut<IO> {
-    type Output = Result<TlsStream<IO>, TlsError<io::Error, Infallible>>;
-
-    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        let mut this = self.project();
-        match Pin::new(&mut this.fut).poll(cx) {
-            Poll::Ready(Ok(stream)) => Poll::Ready(Ok(TlsStream(stream))),
-            Poll::Ready(Err(err)) => Poll::Ready(Err(TlsError::Tls(err))),
-            Poll::Pending => this.timeout.poll(cx).map(|_| Err(TlsError::Timeout)),
-        }
+        Box::pin(async move {
+            match timeout(dur, acceptor.accept(io)).await {
+                Ok(Ok(io)) => {
+                    drop(guard);
+                    Ok(TlsStream(io))
+                }
+                Ok(Err(err)) => Err(TlsError::Tls(err)),
+                Err(_timeout) => Err(TlsError::Timeout),
+            }
+        })
     }
 }

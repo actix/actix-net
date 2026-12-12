@@ -15,8 +15,6 @@
 //! http --verify=false https://127.0.0.1:8443
 //! ```
 
-// this `use` is only exists because of how we have organised the crate
-// it is not necessary for your actual code; you should import from `rustls` normally
 use std::{
     fs::File,
     io::{self, BufReader},
@@ -29,7 +27,7 @@ use std::{
 
 use actix_server::Server;
 use actix_service::ServiceFactoryExt as _;
-use actix_tls::accept::rustls_0_23::{Acceptor as RustlsAcceptor, TlsStream};
+use actix_tls_rustls::accept::rustls_0_23::{Acceptor as RustlsAcceptor, TlsStream};
 use futures_util::future::ok;
 use itertools::Itertools as _;
 use rustls::server::ServerConfig;

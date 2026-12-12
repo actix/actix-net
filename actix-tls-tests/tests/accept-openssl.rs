@@ -1,24 +1,13 @@
 //! Use Rustls connector to test OpenSSL acceptor.
 
-#![cfg(all(
-    feature = "accept",
-    feature = "connect",
-    feature = "rustls-0_23",
-    feature = "openssl"
-))]
-
 use core::future::ready;
 use std::sync::Arc;
 
 use actix_server::TestServer;
 use actix_service::{Service, ServiceFactoryExt as _};
-use actix_tls::{
-    accept::openssl::{Acceptor, TlsStream},
-    connect::{
-        rustls_0_23::{reexports::ClientConfig, TlsConnector},
-        Connection,
-    },
-};
+use actix_tls::connect::Connection;
+use actix_tls_openssl::accept::{Acceptor, TlsStream};
+use actix_tls_rustls::connect::rustls_0_23::{reexports::ClientConfig, TlsConnector};
 use tokio::net::TcpStream;
 use tokio_rustls_026::rustls::{crypto::aws_lc_rs, RootCertStore};
 
@@ -33,8 +22,8 @@ fn new_cert_and_key() -> (String, String) {
     (cert, key)
 }
 
-fn openssl_acceptor(cert: String, key: String) -> tls_openssl::ssl::SslAcceptor {
-    use tls_openssl::{
+fn openssl_acceptor(cert: String, key: String) -> openssl::ssl::SslAcceptor {
+    use openssl::{
         pkey::PKey,
         ssl::{SslAcceptor, SslMethod},
         x509::X509,

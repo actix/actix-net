@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Move the Rustls, OpenSSL, and native-tls services to separate crates. See the [migration guide](README.md#migrating-from-3x).
+- Share the per-thread handshake limit across backend crates.
+
 - Minimum supported Rust version (MSRV) is now 1.89.
 
 ## 3.6.1
