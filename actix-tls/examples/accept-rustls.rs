@@ -65,13 +65,16 @@ async fn main() -> io::Result<()> {
     let cert_chain = certs(cert_file);
     let mut keys = rsa_private_keys(key_file);
 
-    let tls_config = ServerConfig::builder()
-        .with_no_client_auth()
-        .with_single_cert(
-            cert_chain.try_collect::<_, Vec<_>, _>()?,
-            PrivateKeyDer::Pkcs1(keys.next().unwrap()?),
-        )
-        .unwrap();
+    let tls_config =
+        ServerConfig::builder_with_provider(rustls::crypto::aws_lc_rs::default_provider().into())
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(
+                cert_chain.try_collect::<_, Vec<_>, _>()?,
+                PrivateKeyDer::Pkcs1(keys.next().unwrap()?),
+            )
+            .unwrap();
 
     let tls_acceptor = RustlsAcceptor::new(tls_config);
 
