@@ -12,18 +12,17 @@ use actix_tls::accept::{
 };
 use futures_util::poll;
 use tokio::runtime::LocalRuntime;
+use tokio_rustls_026::rustls::crypto::aws_lc_rs;
 use tokio_test::{assert_pending, assert_ready_ok};
 
 // Keep this as the only test in this executable. The setting is process-wide.
 #[test]
 fn initialized_threads_keep_their_tls_handshake_limit() {
-    tokio_rustls_026::rustls::crypto::aws_lc_rs::default_provider()
-        .install_default()
-        .unwrap();
-
     let rcgen::CertifiedKey { cert, signing_key } =
         rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).unwrap();
-    let config = ServerConfig::builder()
+    let config = ServerConfig::builder_with_provider(aws_lc_rs::default_provider().into())
+        .with_safe_default_protocol_versions()
+        .unwrap()
         .with_no_client_auth()
         .with_single_cert(
             vec![cert.der().clone()],
