@@ -1,7 +1,3 @@
-//! `rustls` v0.21 based TLS connection acceptor service.
-//!
-//! See [`Acceptor`] for main service factory docs.
-
 use core::future::{ready, Ready as FutReady};
 use std::{
     convert::Infallible,
@@ -22,14 +18,13 @@ use actix_utils::counter::{Counter, CounterGuard};
 use pin_project_lite::pin_project;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio_rustls::{Accept, TlsAcceptor};
-use tokio_rustls_024 as tokio_rustls;
 
 use super::{TlsError, DEFAULT_TLS_HANDSHAKE_TIMEOUT, MAX_CONN_COUNTER};
 
 pub mod reexports {
     //! Re-exports from `rustls` that are useful for acceptors.
 
-    pub use tokio_rustls_024::rustls::ServerConfig;
+    pub use super::tokio_rustls::rustls::ServerConfig;
 }
 
 /// Wraps a `rustls` based async TLS stream in order to implement [`ActixStream`].

@@ -12,21 +12,41 @@ use actix_utils::counter::Counter;
 #[cfg(feature = "openssl")]
 pub mod openssl;
 
+/// TLS acceptor for Rustls 0.20.
 #[cfg(feature = "rustls-0_20")]
-pub mod rustls_0_20;
+pub mod rustls_0_20 {
+    use tokio_rustls_023 as tokio_rustls;
+
+    include!("rustls.rs");
+}
+
+/// TLS acceptor for Rustls 0.21.
+#[cfg(feature = "rustls-0_21")]
+pub mod rustls_0_21 {
+    use tokio_rustls_024 as tokio_rustls;
+
+    include!("rustls.rs");
+}
+
+/// TLS acceptor for Rustls 0.22.
+#[cfg(feature = "rustls-0_22")]
+pub mod rustls_0_22 {
+    use tokio_rustls_025 as tokio_rustls;
+
+    include!("rustls.rs");
+}
+
+/// TLS acceptor for Rustls 0.23.
+#[cfg(feature = "rustls-0_23")]
+pub mod rustls_0_23 {
+    use tokio_rustls_026 as tokio_rustls;
+
+    include!("rustls.rs");
+}
 
 #[doc(hidden)]
 #[cfg(feature = "rustls-0_20")]
 pub use rustls_0_20 as rustls;
-
-#[cfg(feature = "rustls-0_21")]
-pub mod rustls_0_21;
-
-#[cfg(feature = "rustls-0_22")]
-pub mod rustls_0_22;
-
-#[cfg(feature = "rustls-0_23")]
-pub mod rustls_0_23;
 
 #[cfg(feature = "native-tls")]
 pub mod native_tls;
