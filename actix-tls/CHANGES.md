@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Move the Rustls, OpenSSL, and native-tls services to separate crates. See the [migration guide](README.md#migrating-from-3x).
+- Select the TLS library version through the adapter release. The first Rustls adapter supports Rustls 0.23 only.
 - Share the per-thread handshake limit across backend crates.
 
 - Minimum supported Rust version (MSRV) is now 1.89.

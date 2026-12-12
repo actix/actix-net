@@ -11,17 +11,16 @@ actix-rt = "2.2"
 actix-server = "2"
 actix-service = "2"
 actix-tls = "4"
-actix-tls-native-tls = "1"
-actix-tls-openssl = "1"
-actix-tls-rustls = { version = "1", features = ["rustls-0_23"] }
+actix-tls-native-tls = "0.1"
+actix-tls-openssl = "0.1"
+actix-tls-rustls = "0.1"
 futures-util = { version = "0.3.17", default-features = false, features = ["async-await-macro"] }
 openssl = "0.10.55"
 rcgen = "0.14"
 rustls-pemfile = "2"
-rustls-pki-types-1 = { package = "rustls-pki-types", version = "1" }
 tokio = { version = "1.51", features = ["macros", "rt", "net", "io-util"] }
 tokio-native-tls = "0.3"
-tokio-rustls-026 = { package = "tokio-rustls", version = "0.26" }
+tokio-rustls = "0.26"
 tokio-test = "0.4"
 
 [lints]

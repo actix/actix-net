@@ -7,9 +7,9 @@ use actix_server::TestServer;
 use actix_service::{Service, ServiceFactoryExt as _};
 use actix_tls::connect::Connection;
 use actix_tls_openssl::accept::{Acceptor, TlsStream};
-use actix_tls_rustls::connect::rustls_0_23::{reexports::ClientConfig, TlsConnector};
+use actix_tls_rustls::connect::{reexports::ClientConfig, TlsConnector};
 use tokio::net::TcpStream;
-use tokio_rustls_026::rustls::{crypto::aws_lc_rs, RootCertStore};
+use tokio_rustls::rustls::{crypto::aws_lc_rs, RootCertStore};
 
 fn new_cert_and_key() -> (String, String) {
     let rcgen::CertifiedKey { cert, signing_key } =

@@ -22,12 +22,11 @@ use tokio::{
     time::{sleep, Sleep},
 };
 use tokio_rustls::{Accept, TlsAcceptor};
-use tokio_rustls_026 as tokio_rustls;
 
 pub mod reexports {
     //! Re-exports from `rustls` that are useful for acceptors.
 
-    pub use tokio_rustls_026::rustls::ServerConfig;
+    pub use tokio_rustls::rustls::ServerConfig;
 }
 
 /// Wraps a `rustls` based async TLS stream in order to implement [`ActixStream`].

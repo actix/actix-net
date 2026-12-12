@@ -5,11 +5,11 @@ use std::{net, sync::mpsc, task::Context, thread, time::Duration};
 use actix_service::{Service, ServiceFactory};
 use actix_tls::accept::max_concurrent_tls_connect;
 use actix_tls_openssl::accept::{Acceptor as OpenSslAcceptor, AcceptorService as OpenSslService};
-use actix_tls_rustls::accept::rustls_0_23::{reexports::ServerConfig, Acceptor, AcceptorService};
+use actix_tls_rustls::accept::{reexports::ServerConfig, Acceptor, AcceptorService};
 use futures_util::poll;
 use openssl::ssl::{SslAcceptor, SslMethod};
 use tokio::{net::TcpStream, runtime::LocalRuntime};
-use tokio_rustls_026::rustls::crypto::aws_lc_rs;
+use tokio_rustls::rustls::crypto::aws_lc_rs;
 use tokio_test::{assert_pending, assert_ready_ok};
 
 // Keep this as the only test in this executable. The setting is process-wide.

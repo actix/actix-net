@@ -6,11 +6,10 @@ use std::{io::BufReader, sync::mpsc, time::Duration};
 use actix_server::TestServer;
 use actix_service::{Service, ServiceFactoryExt as _};
 use actix_tls::{accept::TlsError, connect::Connection};
-use actix_tls_rustls::accept::rustls_0_23::{reexports::ServerConfig, Acceptor, TlsStream};
+use actix_tls_rustls::accept::{reexports::ServerConfig, Acceptor, TlsStream};
 use rustls_pemfile::{certs, pkcs8_private_keys};
-use rustls_pki_types_1::PrivateKeyDer;
 use tokio::net::TcpStream;
-use tokio_rustls_026::rustls::crypto::aws_lc_rs;
+use tokio_rustls::rustls::{crypto::aws_lc_rs, pki_types::PrivateKeyDer};
 
 fn new_cert_and_key() -> (String, String) {
     let rcgen::CertifiedKey { cert, signing_key } =

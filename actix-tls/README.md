@@ -20,17 +20,29 @@
 - [Library Documentation](https://docs.rs/actix-tls)
 - [TLS credential hot reload](examples/hot-reload.md)
 
+## Supported versions
+
+Choose a backend that matches the TLS library your application uses. The versions below refer to Rust crates.
+
+| `actix-tls` | Backend crate                                                       | TLS library                        |
+| ----------- | ------------------------------------------------------------------- | ---------------------------------- |
+| 4.x         | [`actix-tls-rustls` 0.1](../actix-tls-rustls#compatibility)         | `rustls` 0.23                      |
+| 4.x         | [`actix-tls-openssl` 0.1](../actix-tls-openssl#compatibility)       | `openssl` 0.10.55 or later in 0.10 |
+| 4.x         | [`actix-tls-native-tls` 0.1](../actix-tls-native-tls#compatibility) | `native-tls` 0.2                   |
+
 ## Migrating from 3.x
 
 Keep `actix-tls = "4"` for shared types such as `Connection`, `Host`, and `TlsError`. Add a dependency on each TLS backend you use. The following table shows the new acceptor paths. Make the same changes to connector paths under `connect`.
 
-| Old module                       | New module                                                     |
-| -------------------------------- | -------------------------------------------------------------- |
-| `actix_tls::accept::rustls_0_23` | [`actix_tls_rustls::accept::rustls_0_23`](../actix-tls-rustls) |
-| `actix_tls::accept::openssl`     | [`actix_tls_openssl::accept`](../actix-tls-openssl)            |
-| `actix_tls::accept::native_tls`  | [`actix_tls_native_tls::accept`](../actix-tls-native-tls)      |
+| Old module                       | New module                                                |
+| -------------------------------- | --------------------------------------------------------- |
+| `actix_tls::accept::rustls_0_23` | [`actix_tls_rustls::accept`](../actix-tls-rustls)         |
+| `actix_tls::accept::openssl`     | [`actix_tls_openssl::accept`](../actix-tls-openssl)       |
+| `actix_tls::accept::native_tls`  | [`actix_tls_native_tls::accept`](../actix-tls-native-tls) |
 
-Move Rustls version and root-store features to `actix-tls-rustls`. Remove the old `openssl` and `native-tls` features. Keep `uri` on the core crate for HTTP URI support.
+Remove the backend features from `actix-tls`. Keep `uri` on the core crate for HTTP URI support.
+
+For Rustls 0.23, replace `rustls-0_23-native-roots` and `rustls-0_23-webpki-roots` with `native-roots` and `webpki-roots` on `actix-tls-rustls`. If your application requires Rustls 0.20–0.22, keep using `actix-tls` 3.x until you can upgrade Rustls.
 
 Each crate enables `accept` and `connect` by default. Configure `actix_tls::accept::max_concurrent_tls_connect` before workers start. All backends on a worker share its limit.
 

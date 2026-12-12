@@ -1,6 +1,6 @@
 [package]
 name = "actix-tls-openssl"
-version = "1.0.0"
+version = "0.1.0"
 authors = ["Nikolay Kim <fafhrd91@gmail.com>", "Rob Ede <robjtede@icloud.com>"]
 description = "OpenSSL acceptor and connector services for Actix"
 keywords = ["network", "tls", "ssl", "async", "transport"]
