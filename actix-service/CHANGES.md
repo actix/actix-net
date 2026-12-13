@@ -2,9 +2,11 @@
 
 ## Unreleased
 
+## 2.1.0
+
 - Implement `Transform` for `Option<T>` to support optional middleware that preserves response and error types.
+- Use `core::future::Ready` for the future returned by `fn_service` factories.
 - Minimum supported Rust version (MSRV) is now 1.89.
-- internal: Use `core::future::{ready, Ready}` instead of hand-crafted one
 
 ## 2.0.3
 
