@@ -37,6 +37,8 @@ use crate::{
 // Based on the default maximum blocking thread count of a Tokio runtime.
 const DEFAULT_BLOCKING_THREAD_BUDGET: usize = 512;
 
+const MAX_RESTARTS_PER_POLL: usize = 8;
+
 /// Stop worker message. Returns `true` on successful graceful shutdown
 /// and `false` if some connections still alive when shutdown execute.
 pub(crate) struct Stop {
@@ -601,122 +603,124 @@ impl Drop for ServerWorker {
 impl Future for ServerWorker {
     type Output = ();
 
-    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        let this = self.as_mut().get_mut();
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let this = self.get_mut();
+        let mut restarts = 0;
 
-        // Poll again after a graceful stop so dropping the server can force shutdown.
-        while let Poll::Ready(Some(Stop { graceful, tx })) = this.stop_rx.poll_recv(cx) {
-            let num = this.counter.total();
-            if num == 0 {
-                info!("shutting down idle worker");
-                let _ = tx.send(true);
-                return Poll::Ready(());
-            } else if graceful {
-                info!("graceful worker shutdown; finishing {} connections", num);
-                this.shutdown(false);
+        loop {
+            // Poll again after a graceful stop so dropping the server can force shutdown.
+            while let Poll::Ready(Some(Stop { graceful, tx })) = this.stop_rx.poll_recv(cx) {
+                let num = this.counter.total();
+                if num == 0 {
+                    info!("shutting down idle worker");
+                    let _ = tx.send(true);
+                    return Poll::Ready(());
+                } else if graceful {
+                    info!("graceful worker shutdown; finishing {} connections", num);
+                    this.shutdown(false);
 
-                this.state = WorkerState::Shutdown(Shutdown {
-                    timeout: Box::pin(sleep(this.shutdown_timeout)),
-                    tx,
-                });
-            } else {
-                info!("force shutdown worker, closing {} connections", num);
-                this.shutdown(true);
-
-                let _ = tx.send(false);
-                return Poll::Ready(());
-            }
-        }
-
-        match this.state {
-            WorkerState::Unavailable => match this.check_readiness(cx) {
-                Ok(true) => {
-                    this.state = WorkerState::Available;
-                    self.poll(cx)
-                }
-                Ok(false) => Poll::Pending,
-                Err((token, idx)) => {
-                    this.restart_service(token, idx);
-                    self.poll(cx)
-                }
-            },
-
-            WorkerState::Restarting(ref mut restart) => {
-                let factory_id = restart.factory_id;
-                let token = restart.token;
-
-                let (token_new, service) =
-                    ready!(restart.fut.as_mut().poll(cx)).unwrap_or_else(|_| {
-                        panic!(
-                            "Can not restart {:?} service",
-                            this.factories[factory_id].name(token)
-                        )
+                    this.state = WorkerState::Shutdown(Shutdown {
+                        timeout: Box::pin(sleep(this.shutdown_timeout)),
+                        tx,
                     });
+                } else {
+                    info!("force shutdown worker, closing {} connections", num);
+                    this.shutdown(true);
 
-                assert_eq!(token, token_new);
-
-                trace!(
-                    "service {:?} has been restarted",
-                    this.factories[factory_id].name(token)
-                );
-
-                this.services[token].created(service);
-                this.state = WorkerState::Unavailable;
-
-                self.poll(cx)
+                    let _ = tx.send(false);
+                    return Poll::Ready(());
+                }
             }
 
-            WorkerState::Shutdown(ref mut shutdown) => {
-                // The accept thread already counted each queued connection.
-                while let Poll::Ready(Some(conn)) = this.conn_rx.poll_recv(cx) {
-                    drop(conn);
-                    this.counter.release();
-                }
+            match this.state {
+                WorkerState::Unavailable => match this.check_readiness(cx) {
+                    Ok(true) => this.state = WorkerState::Available,
+                    Ok(false) => return Poll::Pending,
+                    Err((token, idx)) => this.restart_service(token, idx),
+                },
 
-                let drained = this.counter.poll_drained(cx).is_ready();
-                if !drained {
-                    ready!(shutdown.timeout.as_mut().poll(cx));
-                }
+                WorkerState::Restarting(ref mut restart) => {
+                    let factory_id = restart.factory_id;
+                    let token = restart.token;
 
-                if let WorkerState::Shutdown(shutdown) = mem::take(&mut this.state) {
-                    let _ = shutdown.tx.send(drained);
-                }
+                    let (token_new, service) = ready!(restart.fut.as_mut().poll(cx))
+                        .unwrap_or_else(|_| {
+                            panic!(
+                                "Can not restart {:?} service",
+                                this.factories[factory_id].name(token)
+                            )
+                        });
 
-                Poll::Ready(())
-            }
+                    assert_eq!(token, token_new);
 
-            // actively poll stream and handle worker command
-            WorkerState::Available => loop {
-                match this.check_readiness(cx) {
-                    Ok(true) => {}
-                    Ok(false) => {
-                        trace!("worker is unavailable");
-                        this.state = WorkerState::Unavailable;
-                        return self.poll(cx);
-                    }
-                    Err((token, idx)) => {
-                        this.restart_service(token, idx);
-                        return self.poll(cx);
-                    }
-                }
+                    trace!(
+                        "service {:?} has been restarted",
+                        this.factories[factory_id].name(token)
+                    );
 
-                // handle incoming io stream
-                match ready!(this.conn_rx.poll_recv(cx)) {
-                    Some(msg) => {
-                        let guard = this.counter.guard();
-                        let _ = this.services[msg.token]
-                            .service
-                            .call((guard, msg.io))
-                            .into_inner();
-                    }
-                    None => {
-                        // The accept channel can close before the server's stop command reaches
-                        // this worker. `stop_rx` was polled above and will wake this worker when
-                        // the command arrives.
+                    this.services[token].created(service);
+                    this.state = WorkerState::Unavailable;
+
+                    // An immediate restart can fail readiness again without yielding.
+                    restarts += 1;
+                    if restarts == MAX_RESTARTS_PER_POLL {
+                        cx.waker().wake_by_ref();
                         return Poll::Pending;
                     }
-                };
-            },
+                }
+
+                WorkerState::Shutdown(ref mut shutdown) => {
+                    // The accept thread already counted each queued connection.
+                    while let Poll::Ready(Some(conn)) = this.conn_rx.poll_recv(cx) {
+                        drop(conn);
+                        this.counter.release();
+                    }
+
+                    let drained = this.counter.poll_drained(cx).is_ready();
+                    if !drained {
+                        ready!(shutdown.timeout.as_mut().poll(cx));
+                    }
+
+                    if let WorkerState::Shutdown(shutdown) = mem::take(&mut this.state) {
+                        let _ = shutdown.tx.send(drained);
+                    }
+
+                    return Poll::Ready(());
+                }
+
+                // actively poll stream and handle worker command
+                WorkerState::Available => loop {
+                    match this.check_readiness(cx) {
+                        Ok(true) => {}
+                        Ok(false) => {
+                            trace!("worker is unavailable");
+                            this.state = WorkerState::Unavailable;
+                            return Poll::Pending;
+                        }
+                        Err((token, idx)) => {
+                            this.restart_service(token, idx);
+                            break;
+                        }
+                    }
+
+                    // handle incoming io stream
+                    match ready!(this.conn_rx.poll_recv(cx)) {
+                        Some(msg) => {
+                            let guard = this.counter.guard();
+                            let _ = this.services[msg.token]
+                                .service
+                                .call((guard, msg.io))
+                                .into_inner();
+                        }
+                        None => {
+                            // The accept channel can close before the server's stop command reaches
+                            // this worker. `stop_rx` was polled above and will wake this worker when
+                            // the command arrives.
+                            return Poll::Pending;
+                        }
+                    };
+                },
+            }
         }
     }
 }
@@ -784,15 +788,126 @@ fn wrap_worker_services(services: Vec<(usize, usize, BoxedServerService)>) -> Ve
 #[cfg(test)]
 mod tests {
     use std::{
-        sync::{mpsc, Arc, Mutex},
-        task::{Context, Wake, Waker},
+        future::{ready, Ready},
+        sync::{
+            atomic::{AtomicUsize, Ordering},
+            mpsc, Arc, Mutex,
+        },
+        task::{Context, Poll, Wake, Waker},
         thread,
         time::Duration,
     };
 
-    use tokio_test::assert_pending;
+    use actix_rt::net::TcpStream;
+    use actix_service::{fn_factory, Service};
+    use tokio_test::{assert_pending, assert_ready, task};
 
-    use super::{unbounded_channel, Conn, Counter, MioStream, WorkerHandleAccept};
+    use super::{
+        handle_pair, unbounded_channel, wrap_worker_services, Conn, Counter, MioStream,
+        ServerWorker, WakerQueue, WorkerCounter, WorkerHandleAccept, WorkerHandleServer,
+        WorkerServiceStatus, MAX_RESTARTS_PER_POLL,
+    };
+    use crate::service::StreamNewService;
+
+    const READINESS_FAILURES: usize = 2 * MAX_RESTARTS_PER_POLL;
+
+    fn restarting_worker(
+        created: Arc<AtomicUsize>,
+    ) -> (ServerWorker, WorkerHandleAccept, WorkerHandleServer) {
+        struct TestService {
+            fail: bool,
+        }
+
+        impl Service<TcpStream> for TestService {
+            type Response = ();
+            type Error = ();
+            type Future = Ready<Result<(), ()>>;
+
+            fn poll_ready(&self, _: &mut Context<'_>) -> Poll<Result<(), ()>> {
+                Poll::Ready(if self.fail { Err(()) } else { Ok(()) })
+            }
+
+            fn call(&self, _: TcpStream) -> Self::Future {
+                ready(Ok(()))
+            }
+        }
+
+        let factory = StreamNewService::create(
+            "test".into(),
+            0,
+            move || {
+                let created = created.clone();
+                fn_factory(move || {
+                    let fail = created.fetch_add(1, Ordering::Relaxed) < READINESS_FAILURES;
+                    ready(Ok::<_, ()>(TestService { fail }))
+                })
+            },
+            "127.0.0.1:0".parse().unwrap(),
+        );
+        let (token, service) = assert_ready!(task::spawn(factory.create()).poll()).unwrap();
+
+        let (conn_tx, conn_rx) = unbounded_channel();
+        let (stop_tx, stop_rx) = unbounded_channel();
+        let counter = Counter::new(1);
+        let (accept, server) = handle_pair(0, conn_tx, stop_tx, counter.clone());
+        let poll = mio::Poll::new().unwrap();
+        let queue = WakerQueue::new(poll.registry()).unwrap();
+
+        let worker = ServerWorker {
+            conn_rx,
+            stop_rx,
+            counter: WorkerCounter::new(0, queue, counter),
+            services: wrap_worker_services(vec![(0, token, service)]).into_boxed_slice(),
+            factories: Box::new([factory]),
+            state: Default::default(),
+            shutdown_timeout: Duration::ZERO,
+        };
+
+        (worker, accept, server)
+    }
+
+    #[test]
+    fn immediate_restarts_yield_and_recover() {
+        let created = Arc::new(AtomicUsize::new(0));
+        let (worker, _accept, _server) = restarting_worker(created.clone());
+        let mut worker = task::spawn(worker);
+
+        for _ in 0..=READINESS_FAILURES {
+            let before = created.load(Ordering::Relaxed);
+            assert_pending!(worker.poll());
+            let restarts = created.load(Ordering::Relaxed) - before;
+            assert!(
+                restarts <= MAX_RESTARTS_PER_POLL,
+                "{restarts} restarts in one poll"
+            );
+
+            if worker.services[0].status == WorkerServiceStatus::Available {
+                assert_eq!(created.load(Ordering::Relaxed), READINESS_FAILURES + 1);
+                assert!(!worker.is_woken());
+                return;
+            }
+
+            assert!(worker.is_woken(), "worker must schedule the next retry");
+        }
+
+        panic!("worker did not recover");
+    }
+
+    #[test]
+    fn immediate_restarts_allow_stop() {
+        let created = Arc::new(AtomicUsize::new(0));
+        let (worker, _accept, server) = restarting_worker(created.clone());
+        let mut worker = task::spawn(worker);
+
+        assert_pending!(worker.poll());
+        let before_stop = created.load(Ordering::Relaxed);
+        assert!((2..=READINESS_FAILURES).contains(&before_stop));
+
+        let mut stopped = server.stop(true);
+        assert_ready!(worker.poll());
+        assert!(stopped.try_recv().unwrap());
+        assert_eq!(created.load(Ordering::Relaxed), before_stop);
+    }
 
     struct BlockingWaker {
         wake_started: mpsc::SyncSender<()>,
