@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Prevent worker stack growth and yield between batches of service restarts when readiness checks keep failing.
+
 ## 2.10.1
 
 - Finish graceful shutdown as soon as the last connection closes instead of polling periodically.
