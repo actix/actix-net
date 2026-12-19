@@ -9,7 +9,7 @@ Install [mkcert](https://github.com/FiloSottile/mkcert#installation), then run t
 ```sh
 mkdir -p /tmp/actix-tls-reload
 mkcert -key-file /tmp/actix-tls-reload/key.pem -cert-file /tmp/actix-tls-reload/cert.pem localhost 127.0.0.1 ::1
-cargo run -p actix-tls --example hot-reload-rustls --features rustls-0_23 -- /tmp/actix-tls-reload/cert.pem /tmp/actix-tls-reload/key.pem
+cargo run -p actix-tls-rustls --example hot-reload-rustls -- /tmp/actix-tls-reload/cert.pem /tmp/actix-tls-reload/key.pem
 ```
 
 To inspect the generated certificate, use [`inspect-cert-chain`](https://github.com/robjtede/inspect-cert-chain):
@@ -43,7 +43,7 @@ The same resolver can be passed to the Rustls config builder's `with_cert_resolv
 The `hot-reload-openssl` example provides the same behavior with OpenSSL. Run it with the test credentials generated above, after stopping the Rustls example:
 
 ```sh
-cargo run -p actix-tls --example hot-reload-openssl --features openssl -- \
+cargo run -p actix-tls-openssl --example hot-reload-openssl -- \
   /tmp/actix-tls-reload/cert.pem /tmp/actix-tls-reload/key.pem
 ```
 

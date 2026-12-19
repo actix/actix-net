@@ -7,14 +7,13 @@ use std::io;
 
 use actix_rt::net::ActixStream;
 use actix_service::{Service, ServiceFactory};
+use actix_tls::connect::{Connection, Host};
 use futures_core::future::LocalBoxFuture;
 use tokio_native_tls::{
     native_tls::TlsConnector as NativeTlsConnector, TlsConnector as AsyncNativeTlsConnector,
     TlsStream as AsyncTlsStream,
 };
 use tracing::trace;
-
-use crate::connect::{Connection, Host};
 
 pub mod reexports {
     //! Re-exports from `native-tls` and `tokio-native-tls` that are useful for connectors.

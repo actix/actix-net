@@ -13,34 +13,30 @@ use std::{
 
 use actix_rt::net::ActixStream;
 use actix_service::{Service, ServiceFactory};
+use actix_tls::connect::{Connection, Host};
 use futures_core::ready;
-use rustls_pki_types_1::ServerName;
 use tokio_rustls::{
-    client::TlsStream as AsyncTlsStream, rustls::ClientConfig, Connect as RustlsConnect,
-    TlsConnector as RustlsTlsConnector,
+    client::TlsStream as AsyncTlsStream,
+    rustls::{pki_types::ServerName, ClientConfig},
+    Connect as RustlsConnect, TlsConnector as RustlsTlsConnector,
 };
-use tokio_rustls_025 as tokio_rustls;
-
-use crate::connect::{Connection, Host};
 
 pub mod reexports {
-    //! Re-exports from the `rustls` v0.22 ecosystem that are useful for connectors.
+    //! Re-exports from the `rustls` v0.23 ecosystem that are useful for connectors.
 
-    pub use tokio_rustls_025::{client::TlsStream as AsyncTlsStream, rustls::ClientConfig};
-    #[cfg(feature = "rustls-0_22-webpki-roots")]
-    pub use webpki_roots_026::TLS_SERVER_ROOTS;
+    pub use tokio_rustls::{client::TlsStream as AsyncTlsStream, rustls::ClientConfig};
+    #[cfg(feature = "webpki-roots")]
+    pub use webpki_roots::TLS_SERVER_ROOTS;
 }
 
 /// Returns root certificates via `rustls-native-certs` crate as a rustls certificate store.
 ///
 /// See [`rustls_native_certs::load_native_certs()`] for more info on behavior and errors.
-///
-/// [`rustls_native_certs::load_native_certs()`]: rustls_native_certs_08::load_native_certs()
-#[cfg(feature = "rustls-0_22-native-roots")]
+#[cfg(feature = "native-roots")]
 pub fn native_roots_cert_store() -> io::Result<tokio_rustls::rustls::RootCertStore> {
     let mut root_certs = tokio_rustls::rustls::RootCertStore::empty();
 
-    let certs = rustls_native_certs_08::load_native_certs();
+    let certs = rustls_native_certs::load_native_certs();
     if let Some(err) = certs.errors.into_iter().next() {
         return Err(io::Error::other(err));
     }
@@ -53,10 +49,10 @@ pub fn native_roots_cert_store() -> io::Result<tokio_rustls::rustls::RootCertSto
 }
 
 /// Returns standard root certificates from `webpki-roots` crate as a rustls certificate store.
-#[cfg(feature = "rustls-0_22-webpki-roots")]
+#[cfg(feature = "webpki-roots")]
 pub fn webpki_roots_cert_store() -> tokio_rustls::rustls::RootCertStore {
     let mut root_certs = tokio_rustls::rustls::RootCertStore::empty();
-    root_certs.extend(webpki_roots_026::TLS_SERVER_ROOTS.to_owned());
+    root_certs.extend(webpki_roots::TLS_SERVER_ROOTS.to_owned());
     root_certs
 }
 

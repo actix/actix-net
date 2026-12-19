@@ -1,6 +1,6 @@
 //! Reload TLS credentials without restarting the server.
 //!
-//! See `examples/hot-reload.md` for run and verification instructions.
+//! See [the hot reload guide](https://github.com/actix/actix-net/blob/main/actix-tls/examples/hot-reload.md) for run and verification instructions.
 
 use std::{
     fs, io,
@@ -11,10 +11,10 @@ use std::{
 
 use actix_server::Server;
 use actix_service::ServiceFactoryExt as _;
-use actix_tls::accept::openssl::{Acceptor, TlsStream};
+use actix_tls_openssl::accept::{Acceptor, TlsStream};
 use arc_swap::ArcSwap;
 use futures_util::future::ok;
-use tls_openssl::ssl::{SniError, SslAcceptor, SslMethod};
+use openssl::ssl::{SniError, SslAcceptor, SslMethod};
 use tokio::net::TcpStream;
 
 #[tokio::main(flavor = "local")]
@@ -98,7 +98,7 @@ impl ReloadingAcceptor {
 fn load_acceptor(cert: &Path, key: &Path) -> io::Result<Credentials> {
     let mut builder = SslAcceptor::mozilla_intermediate(SslMethod::tls())?;
     let pem = fs::read(cert)?;
-    let mut chain = tls_openssl::x509::X509::stack_from_pem(&pem)?.into_iter();
+    let mut chain = openssl::x509::X509::stack_from_pem(&pem)?.into_iter();
     let leaf = chain
         .next()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "no certificate found"))?;
@@ -107,7 +107,7 @@ fn load_acceptor(cert: &Path, key: &Path) -> io::Result<Credentials> {
         builder.add_extra_chain_cert(cert)?;
     }
     // Parse the key without an interactive password prompt.
-    let key = tls_openssl::pkey::PKey::private_key_from_pem(&fs::read(key)?)?;
+    let key = openssl::pkey::PKey::private_key_from_pem(&fs::read(key)?)?;
     builder.set_private_key(&key)?;
     builder.check_private_key()?;
     Ok(Credentials {

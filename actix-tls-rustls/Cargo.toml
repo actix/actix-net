@@ -1,0 +1,82 @@
+[package]
+name = "actix-tls-rustls"
+version = "0.1.0"
+authors = ["Nikolay Kim <fafhrd91@gmail.com>", "Rob Ede <robjtede@icloud.com>"]
+description = "Rustls acceptor and connector services for Actix"
+keywords = ["network", "tls", "ssl", "async", "transport"]
+repository = "https://github.com/actix/actix-net/tree/main/actix-tls-rustls"
+categories = ["network-programming", "asynchronous", "cryptography"]
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[package.metadata.cargo-machete]
+ignored = ["rustls-webpki"] # Enforce the minimum compatible patch release.
+
+[features]
+default = ["accept", "connect"]
+accept = [
+  "dep:actix-rt",
+  "dep:actix-service",
+  "dep:actix-tls",
+  "actix-tls/accept",
+  "dep:impl-more",
+  "dep:pin-project-lite",
+  "dep:tokio",
+  "dep:tokio-rustls",
+]
+connect = [
+  "dep:actix-rt",
+  "dep:actix-service",
+  "dep:actix-tls",
+  "actix-tls/connect",
+  "dep:futures-core",
+  "dep:tokio-rustls",
+  "dep:tracing",
+]
+native-roots = ["connect", "dep:rustls-native-certs"]
+webpki-roots = ["connect", "dep:webpki-roots"]
+
+[dependencies]
+actix-rt = { version = "2.14", default-features = false, features = ["net"], optional = true }
+actix-service = { version = "2", optional = true }
+actix-tls = { version = "4", path = "../actix-tls", default-features = false, optional = true }
+futures-core = { version = "0.3.7", default-features = false, features = ["alloc"], optional = true }
+impl-more = { version = "0.3", optional = true }
+pin-project-lite = { version = "0.2.7", optional = true }
+tokio = { version = "1.44.2", features = ["time"], optional = true }
+tracing = { version = "0.1.30", default-features = false, features = ["log"], optional = true }
+
+rustls-native-certs = { version = "0.8", optional = true }
+tokio-rustls = { version = "0.26", default-features = false, optional = true }
+webpki-roots = { version = "0.26", optional = true }
+
+[target.'cfg(any())'.dependencies]
+rustls-webpki = "0.103.10"
+
+[dev-dependencies]
+actix-rt = "2.2"
+actix-server = "2"
+arc-swap = "1.9"
+futures-util = { version = "0.3.17", default-features = false, features = ["sink"] }
+itertools = "0.14"
+rustls-pemfile = "2"
+tokio = { version = "1.51", features = ["macros", "rt"] }
+tokio-rustls = "0.26"
+tracing = { version = "0.1.30", default-features = false, features = ["log"] }
+tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
+
+[[example]]
+name = "accept-rustls"
+required-features = ["accept"]
+
+[[example]]
+name = "hot-reload-rustls"
+required-features = ["accept"]
+
+[lints]
+workspace = true
