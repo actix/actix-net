@@ -131,6 +131,7 @@ name = "actix-utils"
 version = "3.0.2"
 dependencies = [
  "actix-rt",
+ "futures-testing",
  "futures-util",
  "local-waker",
  "pin-project-lite",
@@ -180,6 +181,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cab112f0a86d568ea0e627cc1d6be74a1e9cd55214684db5561995f6dad897c6"
 dependencies = [
  "num-traits",
+]
+
+[[package]]
+name = "arbitrary"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
+
+[[package]]
+name = "arbtest"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2a3be567977128c0f71ad1462d9624ccda712193d124e944252f0c5789a06d46"
+dependencies = [
+ "arbitrary",
 ]
 
 [[package]]
@@ -807,6 +823,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cd417de3d1d015fc3bfd2b1ea46dfc7bab72ef86f1cc7cc9c78e728b34a6d1fd"
 
 [[package]]
+name = "futures-testing"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c0f37a66a552015cf489d18a68c7820f55bd70e9b9968ff3d3e17308a02b5c0"
+dependencies = [
+ "arbitrary",
+ "arbtest",
+ "futures-util",
+ "pin-project-lite",
+]
+
+[[package]]
 name = "futures-util"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1260,6 +1288,7 @@ version = "0.1.7"
 dependencies = [
  "futures-core",
  "futures-sink",
+ "futures-testing",
  "futures-util",
  "local-waker",
  "static_assertions",
