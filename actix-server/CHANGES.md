@@ -2,7 +2,10 @@
 
 ## Unreleased
 
-- Prevent worker stack growth and yield between batches of service restarts when readiness checks keep failing.
+## 2.10.2
+
+- Reduce server worker stack growth.
+- Yield between batches of service restarts when readiness checks keep failing.
 
 ## 2.10.1
 
