@@ -87,8 +87,8 @@
 //! # Ok::<_, std::io::Error>(())
 //! ```
 //!
-//! [`Sink`]: futures_sink::Sink
-//! [`Stream`]: futures_core::Stream
+//! [`Sink`]: https://docs.rs/futures-sink/latest/futures_sink/trait.Sink.html
+//! [`Stream`]: https://docs.rs/futures-core/latest/futures_core/stream/trait.Stream.html
 
 #![doc(html_logo_url = "https://actix.rs/img/logo.png")]
 #![doc(html_favicon_url = "https://actix.rs/favicon.ico")]
