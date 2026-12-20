@@ -83,6 +83,28 @@ fn debug_shows_buffer_lengths_and_flags_without_payloads() {
 }
 
 #[test]
+fn buffers_allocate_independently_on_first_use() {
+    let parts = Framed::new((), LinesCodec::new()).into_parts();
+    assert_eq!(parts.read_buf.capacity(), 0);
+    assert_eq!(parts.write_buf.capacity(), 0);
+
+    let (io, _handle) = tokio_test::io::Builder::new().build_with_handle();
+    let mut reader = Framed::new(io, LinesCodec::new());
+    assert_pending!(task::spawn(&mut reader).poll_next());
+
+    let parts = reader.into_parts();
+    assert!(parts.read_buf.capacity() >= 8 * 1024);
+    assert_eq!(parts.write_buf.capacity(), 0);
+
+    let mut writer = Framed::new((), LinesCodec::new());
+    Pin::new(&mut writer).write("hello").unwrap();
+
+    let parts = writer.into_parts();
+    assert_eq!(parts.read_buf.capacity(), 0);
+    assert!(parts.write_buf.capacity() >= 8 * 1024);
+}
+
+#[test]
 fn buffers_grow_only_below_the_low_water_mark() {
     for remaining in [0, 1023, 1024, 1025] {
         let (io, _handle) = tokio_test::io::Builder::new().build_with_handle();

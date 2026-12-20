@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Changed `Framed::new()` to allocate the read and write buffers independently on first use. This saves 8 KiB per unused buffer.
 - Limited the newline search in `LinesCodec` to the configured maximum line length plus the CRLF delimiter.
 
 ## 0.5.5
