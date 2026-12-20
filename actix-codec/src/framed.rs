@@ -205,7 +205,10 @@ impl<T, U> Framed<T, U> {
                 if this.flags.contains(Flags::EOF) {
                     match this.codec.decode_eof(this.read_buf) {
                         Ok(Some(frame)) => return Poll::Ready(Some(Ok(frame))),
-                        Ok(None) => return Poll::Ready(None),
+                        Ok(None) => {
+                            this.flags.remove(Flags::READABLE);
+                            return Poll::Ready(None);
+                        }
                         Err(err) => {
                             this.flags.insert(Flags::DECODE_ERROR);
                             return Poll::Ready(Some(Err(err)));
@@ -230,7 +233,9 @@ impl<T, U> Framed<T, U> {
                 this.flags.remove(Flags::READABLE);
             }
 
-            debug_assert!(!this.flags.contains(Flags::EOF));
+            if this.flags.contains(Flags::EOF) {
+                return Poll::Ready(None);
+            }
 
             // Otherwise, try to read more data and try again. Make sure we've got room.
             let remaining = this.read_buf.capacity() - this.read_buf.len();
