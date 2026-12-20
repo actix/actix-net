@@ -5,6 +5,7 @@ use std::{
 };
 
 use mio::{Registry, Token as MioToken, Waker};
+use tokio::sync::oneshot;
 
 use crate::worker::WorkerHandleAccept;
 
@@ -75,9 +76,8 @@ pub(crate) enum WakerInterest {
     /// `WorkerAvailable` is an interest from `Worker` notifying `Accept` there is a worker
     /// available and can accept new tasks.
     WorkerAvailable(usize),
-    /// `Pause`, `Resume`, `Stop` Interest are from `ServerBuilder` future. It listens to
-    /// `ServerCommand` and notify `Accept` to do exactly these tasks.
-    Pause,
+    /// Notify the caller once the accept thread has paused.
+    Pause(oneshot::Sender<()>),
     Resume,
     Stop,
     /// `Worker` is an interest that is triggered after a worker faults. This is determined by

@@ -21,7 +21,8 @@ impl ServerHandle {
 
     /// Pause accepting incoming connections.
     ///
-    /// May drop socket pending connection. All open connections remain active.
+    /// The returned future completes when the accept thread has paused. Pending connections
+    /// may be dropped. All open connections remain active.
     pub fn pause(&self) -> impl Future<Output = ()> {
         let (tx, rx) = oneshot::channel();
         let _ = self.cmd_tx.send(ServerCommand::Pause(tx));
