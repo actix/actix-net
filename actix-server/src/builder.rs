@@ -1,4 +1,4 @@
-use std::{future::Future, io, num::NonZeroUsize, time::Duration};
+use std::{cmp, future::Future, io, num::NonZeroUsize, time::Duration};
 
 use actix_rt::net::TcpStream;
 use futures_core::future::BoxFuture;
@@ -70,7 +70,7 @@ impl ServerBuilder {
         let (graceful_shutdown_tx, _) = watch::channel(());
 
         ServerBuilder {
-            threads: threads.min(MAX_WORKERS),
+            threads: cmp::min(threads, MAX_WORKERS),
             token: 0,
             factories: Vec::new(),
             sockets: Vec::new(),

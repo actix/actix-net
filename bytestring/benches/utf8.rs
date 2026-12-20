@@ -1,6 +1,6 @@
 #![allow(missing_docs)]
 
-use std::str;
+use std::{cmp, str};
 
 use bytes::{Bytes, BytesMut};
 use bytestring::ByteString;
@@ -56,7 +56,7 @@ impl Corpus {
             }
             Corpus::InvalidEarly => {
                 let mut bytes = vec![b'a'; len];
-                bytes[4.min(len - 1)] = 0xff;
+                bytes[cmp::min(4, len - 1)] = 0xff;
                 assert!(str::from_utf8(&bytes).is_err());
                 bytes
             }

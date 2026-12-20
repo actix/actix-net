@@ -1,4 +1,4 @@
-use std::io;
+use std::{cmp, io};
 
 use bytes::{Buf, BufMut, BytesMut};
 use memchr::memchr;
@@ -100,7 +100,7 @@ impl Decoder for LinesCodec {
 impl LinesCodec {
     fn decode_line<const EOF: bool>(&mut self, src: &mut BytesMut) -> io::Result<Option<String>> {
         // A line at the limit can still end with CRLF.
-        let end = src.len().min(self.max_length.saturating_add(2));
+        let end = cmp::min(src.len(), self.max_length.saturating_add(2));
 
         // Framed appends bytes after an incomplete decode. Rescan if the buffer did not
         // grow. We cannot distinguish a longer replacement from appended bytes.

@@ -1,3 +1,8 @@
+disallowed-methods = [
+  { path = "core::cmp::Ord::min", reason = "Use cmp::min(a, b)" },
+  { path = "core::cmp::Ord::max", reason = "Use cmp::max(a, b)" },
+]
+
 disallowed-names = [
   "..", # defaults
   "e",  # prefer `err`

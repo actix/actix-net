@@ -150,6 +150,7 @@ missing_docs = { level = "warn", priority = -1 }
 
 [lints.clippy]
 uninlined_format_args = "warn"
+disallowed_methods = "deny"
 disallowed_names = "warn"
 
 # Dependencies are feature-gated across accept, connect, and TLS backends.
