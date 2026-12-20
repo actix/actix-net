@@ -144,9 +144,12 @@ impl<T, U> Framed<T, U> {
 
     /// Replaces the codec and preserves both buffers and the read state.
     ///
-    /// The new codec can decode buffered input before the next read. Queued output keeps its
-    /// original encoding. Replacing the codec preserves EOF and cannot restart a stream that ended
-    /// with a decoder error.
+    /// The new codec can decode buffered input before the next read. At EOF, it can use
+    /// [`Decoder::decode_eof()`] to consume bytes left by the previous codec, even if that
+    /// codec returned `Ok(None)`.
+    ///
+    /// Replacing the codec does not clear a terminal decoder error. Queued output keeps its
+    /// original encoding.
     pub fn replace_codec<U2>(self, codec: U2) -> Framed<T, U2> {
         self.into_map_codec(|_| codec)
     }
@@ -210,8 +213,10 @@ impl<T, U> Framed<T, U> {
     /// the reader is pending, this method returns [`Poll::Pending`]. The buffer retains unread
     /// bytes across pending reads and read errors.
     ///
-    /// At EOF, [`Decoder::decode_eof()`] can yield final frames, one per poll. Once it returns
+    /// At EOF, [`Decoder::decode_eof()`] can yield final frames, one per poll. When it returns
     /// `Ok(None)`, this and subsequent polls return `Poll::Ready(None)` without calling it again.
+    /// If bytes remain in the read buffer, [`Self::from_parts()`] or [`Self::replace_codec()`]
+    /// allows [`Decoder::decode_eof()`] to run again without another read.
     ///
     /// Both read and decoder errors yield `Poll::Ready(Some(Err(err)))`. After a read error, the
     /// next poll can try another read. An error from [`Decoder::decode()`] or
@@ -400,9 +405,12 @@ where
 impl<T, U> Framed<T, U> {
     /// Builds a [`Framed`] transport from its I/O object, codec, buffers, and read state.
     ///
-    /// If the read buffer contains data, the transport tries to decode it before reading more
-    /// bytes. Encoded output stays queued. Parts from [`Self::into_parts()`] preserve whether the
-    /// reader reached EOF or the decoder returned a terminal error.
+    /// The transport tries to decode buffered input before reading more bytes. Encoded output
+    /// stays queued. Parts from [`Self::into_parts()`] preserve the EOF and terminal decoder
+    /// error flags.
+    ///
+    /// At EOF, if bytes remain in the read buffer, the next poll calls [`Decoder::decode_eof()`]
+    /// without another read, even if it previously returned `Ok(None)`.
     ///
     /// After a terminal decoder error, [`Self::next_item()`] returns `Poll::Ready(None)` even if
     /// the read buffer still contains bytes.
