@@ -1045,6 +1045,40 @@ async fn dropped_server_interrupts_graceful_shutdown() {
 }
 
 #[tokio::test]
+async fn forced_stop_interrupts_graceful_shutdown() {
+    let (mut server, _, mut client) = server_with_active_connection(60).await;
+    let waker = noop_waker();
+    let mut cx = Context::from_waker(&waker);
+
+    let mut graceful = Box::pin(server.handle().stop(true));
+    assert_pending!(server.poll_unpin(&mut cx));
+    assert_pending!(graceful.poll_unpin(&mut cx));
+
+    let mut repeated = Box::pin(server.handle().stop(true));
+    assert_pending!(server.poll_unpin(&mut cx));
+    assert_pending!(graceful.poll_unpin(&mut cx));
+    assert_pending!(repeated.poll_unpin(&mut cx));
+
+    let mut forced = Box::pin(server.handle().stop(false));
+    (&mut server)
+        .timeout(Duration::from_secs(2))
+        .await
+        .expect("Forced stop should interrupt graceful shutdown")
+        .unwrap();
+    assert_ready!(graceful.poll_unpin(&mut cx));
+    assert_ready!(repeated.poll_unpin(&mut cx));
+    assert_ready!(forced.poll_unpin(&mut cx));
+
+    let bytes = client
+        .read(&mut [0; 1])
+        .timeout(Duration::from_secs(5))
+        .await
+        .expect("Forced shutdown should close the active connection")
+        .unwrap();
+    assert_eq!(bytes, 0);
+}
+
+#[tokio::test]
 async fn non_graceful_shutdown_completes_before_server_drop() {
     let (mut server, addr, mut client) = server_with_active_connection(60).await;
     let waker = noop_waker();

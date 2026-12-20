@@ -185,7 +185,7 @@ impl ServerInner {
         let (mut this, mut mux) = Self::run_sync(builder)?;
 
         while let Some(cmd) = mux.next().await {
-            this.handle_cmd(cmd).await;
+            this.handle_cmd(cmd, &mut mux.cmd_rx).await;
 
             if this.stopping {
                 break;
@@ -246,7 +246,17 @@ impl ServerInner {
         Ok((server, mux))
     }
 
-    async fn handle_cmd(&mut self, item: ServerCommand) {
+    fn force_stop_workers(&self) {
+        for worker in &self.worker_handles {
+            drop(worker.stop(false));
+        }
+    }
+
+    async fn handle_cmd(
+        &mut self,
+        item: ServerCommand,
+        cmd_rx: &mut UnboundedReceiver<ServerCommand>,
+    ) {
         match item {
             ServerCommand::Pause(tx) => {
                 self.waker_queue.wake(WakerInterest::Pause);
@@ -273,16 +283,40 @@ impl ServerInner {
                 // Signal is non-blocking; we wait for thread to stop later.
                 self.waker_queue.wake(WakerInterest::Stop);
 
-                // send stop signal to workers
-                let workers_stop = self
-                    .worker_handles
-                    .iter()
-                    .map(|worker| worker.stop(graceful))
-                    .collect::<Vec<_>>();
+                let mut forced_completion = None;
+                let mut deferred = Vec::new();
 
                 if graceful {
-                    // wait for all workers to shut down
-                    let _ = join_all(workers_stop).await;
+                    let mut workers = join_all(
+                        self.worker_handles
+                            .iter()
+                            .map(|worker| worker.stop(true))
+                            .collect(),
+                    );
+
+                    loop {
+                        let cmd = tokio::select! {
+                            _ = &mut workers => break,
+                            Some(cmd) = cmd_rx.recv() => cmd,
+                        };
+
+                        match cmd {
+                            ServerCommand::Stop {
+                                graceful: false,
+                                completion,
+                                ..
+                            } => {
+                                forced_completion = completion;
+                                self.force_stop_workers();
+                                break;
+                            }
+
+                            // Keep other callers waiting without restarting the shutdown timeout.
+                            cmd => deferred.push(cmd),
+                        }
+                    }
+                } else {
+                    self.force_stop_workers();
                 }
 
                 // wait for accept thread stop
@@ -292,7 +326,7 @@ impl ServerInner {
                     .join()
                     .expect("Accept thread must not panic in any case");
 
-                if let Some(tx) = completion {
+                for tx in completion.into_iter().chain(forced_completion) {
                     let _ = tx.send(());
                 }
 
@@ -408,9 +442,7 @@ impl Drop for ServerInner {
                 self.waker_queue.wake(WakerInterest::Stop);
             }
 
-            for worker in &self.worker_handles {
-                drop(worker.stop(false));
-            }
+            self.force_stop_workers();
 
             // The acceptor owns the listeners. Wait for it to release them.
             let _ = handle.join();

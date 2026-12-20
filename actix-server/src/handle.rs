@@ -40,6 +40,8 @@ impl ServerHandle {
     }
 
     /// Stop incoming connection processing, stop all workers and exit.
+    ///
+    /// Pass `false` to force shutdown, even if a graceful shutdown is already in progress.
     pub fn stop(&self, graceful: bool) -> impl Future<Output = ()> {
         let (tx, rx) = oneshot::channel();
 
