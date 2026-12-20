@@ -304,6 +304,52 @@ fn underlying_flush_error_is_returned() {
 }
 
 #[test]
+fn close_drains_queued_bytes_without_an_explicit_flush() {
+    let mut framed = Framed::new(Vec::new(), BytesCodec);
+
+    task::spawn(()).enter(|cx, _| {
+        let mut sink = Pin::new(&mut framed);
+        assert_ready!(sink.as_mut().poll_ready(cx)).unwrap();
+        sink.as_mut()
+            .start_send(Bytes::from_static(b"hello"))
+            .unwrap();
+
+        assert_ready!(sink.poll_close(cx)).unwrap();
+    });
+
+    assert_eq!(framed.io_ref(), b"hello");
+    assert!(framed.is_write_buf_empty());
+}
+
+#[test]
+fn close_resumes_a_pending_write_and_propagates_errors() {
+    let io = Writer {
+        writes: [
+            Poll::Ready(Ok(2)),
+            Poll::Pending,
+            Poll::Ready(Err(io::ErrorKind::BrokenPipe.into())),
+        ]
+        .into(),
+        ..Writer::default()
+    };
+    let mut framed = Framed::new(io, BytesCodec);
+
+    Pin::new(&mut framed)
+        .start_send(Bytes::from_static(b"hello"))
+        .unwrap();
+
+    task::spawn(()).enter(|cx, _| {
+        assert_pending!(Pin::new(&mut framed).poll_close(cx));
+        assert_eq!(framed.io_ref().written, b"he");
+
+        let err = assert_ready!(Pin::new(&mut framed).poll_close(cx)).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::BrokenPipe);
+    });
+
+    assert_eq!(framed.into_parts().write_buf, "llo");
+}
+
+#[test]
 fn close_waits_for_flush_and_shutdown() {
     let io = Writer {
         flushes: [Poll::Pending, Poll::Ready(Ok(())), Poll::Ready(Ok(()))].into(),

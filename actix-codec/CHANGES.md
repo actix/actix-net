@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed `Framed::close` to write buffered data before shutting down the underlying stream.
 - Minimum supported Rust version (MSRV) is now 1.89.
 
 ## 0.5.4
