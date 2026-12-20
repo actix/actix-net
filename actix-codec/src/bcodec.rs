@@ -4,7 +4,14 @@ use bytes::{Buf, Bytes, BytesMut};
 
 use super::{Decoder, Encoder};
 
-/// Bytes codec. Reads/writes chunks of bytes from a stream.
+/// Encodes and decodes raw bytes without delimiters.
+///
+/// [`Encoder<Bytes>`](Encoder) appends each [`Bytes`] value to the write buffer. [`Decoder`] takes
+/// all bytes currently in the read buffer as one [`BytesMut`] chunk, or returns `Ok(None)` if the
+/// buffer is empty.
+///
+/// Chunks do not preserve message boundaries. A single write can span several chunks, and a single
+/// chunk can contain data from several writes.
 #[derive(Debug, Copy, Clone)]
 pub struct BytesCodec;
 
