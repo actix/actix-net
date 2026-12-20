@@ -22,6 +22,7 @@ bitflags! {
     struct Flags: u8 {
         const EOF = 0b0001;
         const READABLE = 0b0010;
+        const DECODE_ERROR = 0b0100;
     }
 }
 
@@ -179,6 +180,8 @@ impl<T, U> Framed<T, U> {
     }
 
     /// Try to read underlying I/O stream and decode item.
+    ///
+    /// After a decoder error, subsequent calls return `Poll::Ready(None)`.
     pub fn next_item(
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -187,6 +190,10 @@ impl<T, U> Framed<T, U> {
         T: AsyncRead,
         U: Decoder,
     {
+        if self.flags.contains(Flags::DECODE_ERROR) {
+            return Poll::Ready(None);
+        }
+
         loop {
             let this = self.as_mut().project();
             // Repeatedly call `decode` or `decode_eof` as long as it is "readable". Readable is
@@ -199,7 +206,10 @@ impl<T, U> Framed<T, U> {
                     match this.codec.decode_eof(this.read_buf) {
                         Ok(Some(frame)) => return Poll::Ready(Some(Ok(frame))),
                         Ok(None) => return Poll::Ready(None),
-                        Err(err) => return Poll::Ready(Some(Err(err))),
+                        Err(err) => {
+                            this.flags.insert(Flags::DECODE_ERROR);
+                            return Poll::Ready(Some(Err(err)));
+                        }
                     }
                 }
 
@@ -210,7 +220,10 @@ impl<T, U> Framed<T, U> {
                         tracing::trace!("frame decoded from buffer");
                         return Poll::Ready(Some(Ok(frame)));
                     }
-                    Err(err) => return Poll::Ready(Some(Err(err))),
+                    Err(err) => {
+                        this.flags.insert(Flags::DECODE_ERROR);
+                        return Poll::Ready(Some(Err(err)));
+                    }
                     _ => (), // Need more data
                 }
 

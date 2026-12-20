@@ -7,7 +7,7 @@ use std::{
     task::{Context, Poll},
 };
 
-use actix_codec::{AsyncWrite, BytesCodec, Encoder, Framed, FramedParts, LinesCodec};
+use actix_codec::{AsyncWrite, BytesCodec, Decoder, Encoder, Framed, FramedParts, LinesCodec};
 use bytes::{Bytes, BytesMut};
 use futures_core::Stream;
 use futures_sink::Sink;
@@ -140,6 +140,48 @@ fn transformations_preserve_readable_and_eof_state() {
     task::spawn(()).enter(|cx, _| {
         assert!(assert_ready!(Pin::new(&mut framed).poll_next(cx)).is_none());
         assert!(assert_ready!(Pin::new(&mut framed).poll_next(cx)).is_none());
+    });
+}
+
+#[test]
+fn unrecoverable_decode_error_is_returned_once() {
+    let mut framed = Framed::new(&b"abc\nx\n"[..], LinesCodec::new_with_max_length(2));
+
+    task::spawn(()).enter(|cx, _| {
+        let mut stream = Pin::new(&mut framed);
+        let first = assert_ready!(stream.as_mut().poll_next(cx));
+        assert_eq!(
+            first.unwrap().unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+
+        let second = assert_ready!(stream.poll_next(cx));
+        assert!(second.is_none(), "got {second:?}");
+    });
+}
+
+#[test]
+fn unrecoverable_decode_eof_error_is_returned_once() {
+    struct IncompleteFrame;
+
+    impl Decoder for IncompleteFrame {
+        type Item = ();
+        type Error = io::Error;
+
+        fn decode(&mut self, _: &mut BytesMut) -> io::Result<Option<()>> {
+            Ok(None)
+        }
+    }
+
+    let mut framed = Framed::new(&b"x"[..], IncompleteFrame);
+
+    task::spawn(()).enter(|cx, _| {
+        let mut stream = Pin::new(&mut framed);
+        let first = assert_ready!(stream.as_mut().poll_next(cx));
+        assert!(first.unwrap().is_err());
+
+        let second = assert_ready!(stream.poll_next(cx));
+        assert!(second.is_none(), "got {second:?}");
     });
 }
 
