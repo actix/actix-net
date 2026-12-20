@@ -3,8 +3,9 @@
 //! See docs for [`LocalWaker`].
 
 #![no_std]
+#![forbid(unsafe_code)]
 
-use core::{cell::UnsafeCell, fmt, marker::PhantomData, task::Waker};
+use core::{cell::Cell, fmt, marker::PhantomData, task::Waker};
 
 /// A synchronization primitive for task wakeup.
 ///
@@ -25,7 +26,7 @@ use core::{cell::UnsafeCell, fmt, marker::PhantomData, task::Waker};
 /// [`wake`]: LocalWaker::wake
 #[derive(Default)]
 pub struct LocalWaker {
-    pub(crate) waker: UnsafeCell<Option<Waker>>,
+    pub(crate) waker: Cell<Option<Waker>>,
     // mark LocalWaker as a !Send type.
     _phantom: PhantomData<*const ()>,
 }
@@ -41,21 +42,18 @@ impl LocalWaker {
     /// Returns `true` if a waker was registered before.
     #[inline]
     pub fn register(&self, waker: &Waker) -> bool {
-        let mut registered = false;
+        let prev = self.waker.take();
+        let registered = prev.is_some();
+        let same_task = matches!(&prev, Some(old) if waker.will_wake(old));
 
-        // SAFETY: `LocalWaker` is `!Send`, threfore this cannot be called from a separate thread.
-        // And this is an unique access before the assignment below.
-        if let Some(prev) = unsafe { &*self.waker.get() } {
-            if waker.will_wake(prev) {
-                return true;
-            }
+        // Restore the slot before cloning can call user code. An unconditional
+        // restore lets the compiler eliminate both writes for the same task.
+        self.waker.set(prev);
 
-            registered = true;
+        if !same_task {
+            // Install the new waker before the old waker's destructor can call back into us.
+            self.waker.set(Some(waker.clone()));
         }
-
-        // SAFETY: This can cause data races if called from a separate thread,
-        // but `LocalWaker` is `!Send` + `!Sync` so this won't happen.
-        unsafe { *self.waker.get() = Some(waker.clone()) }
 
         registered
     }
@@ -75,9 +73,7 @@ impl LocalWaker {
     /// If a waker has not been registered, this returns `None`.
     #[inline]
     pub fn take(&self) -> Option<Waker> {
-        // SAFETY: This can cause data races if called from a separate thread,
-        // but `LocalWaker` is `!Send` + `!Sync` so this won't happen.
-        unsafe { (*self.waker.get()).take() }
+        self.waker.take()
     }
 }
 

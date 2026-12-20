@@ -50,6 +50,72 @@ fn register_replaces_waker_and_wake_clears_it() {
 }
 
 #[test]
+fn register_does_not_leak_a_waker_registered_during_drop() {
+    thread_local! {
+        static LOCAL_WAKER: LocalWaker = LocalWaker::new();
+    }
+
+    struct RegisterOnDrop(Waker);
+
+    impl Wake for RegisterOnDrop {
+        fn wake(self: Arc<Self>) {
+            panic!("replacing a waker must not wake it");
+        }
+    }
+
+    impl Drop for RegisterOnDrop {
+        fn drop(&mut self) {
+            LOCAL_WAKER.with(|local_waker| local_waker.register(&self.0));
+        }
+    }
+
+    let count = Arc::new(WakeCount(AtomicUsize::new(0)));
+    let first = Waker::from(Arc::new(RegisterOnDrop(Waker::from(count.clone()))));
+
+    LOCAL_WAKER.with(|local_waker| {
+        local_waker.register(&first);
+        drop(first); // Replacing the stored waker now drops its last reference.
+
+        local_waker.register(Waker::noop());
+        drop(local_waker.take());
+    });
+
+    assert_eq!(Arc::strong_count(&count), 1);
+}
+
+#[test]
+fn replaced_waker_can_take_its_replacement_during_drop() {
+    thread_local! {
+        static LOCAL_WAKER: LocalWaker = LocalWaker::new();
+    }
+
+    struct TakeOnDrop;
+
+    impl Wake for TakeOnDrop {
+        fn wake(self: Arc<Self>) {
+            panic!("replacing a waker must not wake it");
+        }
+    }
+
+    impl Drop for TakeOnDrop {
+        fn drop(&mut self) {
+            LOCAL_WAKER.with(|local_waker| local_waker.take().unwrap().wake());
+        }
+    }
+
+    let count = Arc::new(WakeCount(AtomicUsize::new(0)));
+
+    LOCAL_WAKER.with(|local_waker| {
+        local_waker.register(&Waker::from(Arc::new(TakeOnDrop)));
+        assert!(local_waker.register(&Waker::from(count.clone())));
+
+        assert!(local_waker.take().is_none());
+    });
+
+    assert_eq!(count.0.load(Ordering::Relaxed), 1);
+}
+
+#[test]
 fn take_returns_waker_and_clears_registration() {
     let local_waker = LocalWaker::new();
     let count = Arc::new(WakeCount(AtomicUsize::new(0)));
