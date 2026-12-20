@@ -121,4 +121,4 @@ pub trait TransformExt<S, Req>: Transform<S, Req> {
     }
 }
 
-impl<T, Req> TransformExt<T, Req> for T where T: Transform<T, Req> {}
+impl<T, S, Req> TransformExt<S, Req> for T where T: Transform<S, Req> {}

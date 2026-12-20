@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix `TransformExt::map_init_err` for middleware that wraps a service of a different type.
+
 ## 2.1.0
 
 - Implement `Transform` for `Option<T>` to support optional middleware that preserves response and error types.

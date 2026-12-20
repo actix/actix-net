@@ -150,7 +150,7 @@ mod tests {
 
     use futures_util::task::noop_waker_ref;
 
-    use crate::{fn_service, Service, Transform};
+    use crate::{fn_service, Service, Transform, TransformExt};
 
     struct AddOne(bool);
 
@@ -254,6 +254,16 @@ mod tests {
             .await;
 
         assert!(matches!(result, Err("init")));
+    }
+
+    #[tokio::test]
+    async fn optional_transform_map_init_err() {
+        let result = Some(AddOne(true))
+            .map_init_err(str::len)
+            .new_transform(fn_service(|req: u32| async move { Ok(req) }))
+            .await;
+
+        assert!(matches!(result, Err(4)));
     }
 
     struct PendingService(Cell<bool>);
