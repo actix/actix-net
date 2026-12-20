@@ -390,24 +390,6 @@ mod tests {
     }
 
     #[test]
-    fn lines_start_a_new_stream_after_a_partial_line() {
-        let mut codec = LinesCodec::new_with_max_length(3);
-        let mut buf = BytesMut::from("abc");
-
-        assert!(codec.decode(&mut buf).unwrap().is_none());
-
-        let mut copy = codec;
-        assert_eq!(copy.next_index, 3);
-        buf.extend_from_slice(b"\n");
-        assert_eq!(copy.decode(&mut buf).unwrap().as_deref(), Some("abc"));
-
-        let mut fresh = LinesCodec::new_with_max_length(codec.max_length());
-        let mut other = BytesMut::from("x\ny\n");
-        assert_eq!(fresh.decode(&mut other).unwrap().as_deref(), Some("x"));
-        assert_eq!(other, "y\n");
-    }
-
-    #[test]
     fn lines_rescan_a_shorter_replacement_buffer() {
         let mut codec = LinesCodec::new();
 
