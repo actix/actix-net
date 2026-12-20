@@ -29,6 +29,7 @@ impl Decoder for BytesCodec {
     type Item = BytesMut;
     type Error = io::Error;
 
+    #[inline]
     fn decode(&mut self, src: &mut BytesMut) -> Result<Option<Self::Item>, Self::Error> {
         if src.is_empty() {
             Ok(None)
