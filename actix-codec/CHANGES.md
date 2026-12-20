@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Limited the newline search in `LinesCodec` to the configured maximum line length plus the CRLF delimiter.
+
 ## 0.5.5
 
 - Relaxed `Framed::into_map_io()` and `Framed::into_map_codec()` to accept `FnOnce` closures.
