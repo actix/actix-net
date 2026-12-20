@@ -265,15 +265,15 @@ impl<T, U> Framed<T, U> {
         Poll::Ready(Ok(()))
     }
 
-    /// Flush write buffer and shutdown underlying I/O stream.
+    /// Flush the write buffer and shut down the underlying I/O stream.
     pub fn close<I>(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), U::Error>>
     where
         T: AsyncWrite,
         U: Encoder<I>,
     {
-        let mut this = self.as_mut().project();
-        ready!(this.io.as_mut().poll_flush(cx))?;
-        ready!(this.io.as_mut().poll_shutdown(cx))?;
+        ready!(self.as_mut().flush(cx))?;
+        ready!(self.io_pin().poll_shutdown(cx))?;
+
         Poll::Ready(Ok(()))
     }
 }
