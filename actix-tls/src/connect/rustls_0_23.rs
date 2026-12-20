@@ -6,6 +6,7 @@ use core::future::{ready, Ready};
 use std::{
     future::Future,
     io,
+    net::Ipv6Addr,
     pin::Pin,
     sync::Arc,
     task::{Context, Poll},
@@ -118,15 +119,24 @@ where
         tracing::trace!("TLS handshake start for: {:?}", connection.hostname());
         let (stream, conn) = connection.replace_io(());
 
-        match ServerName::try_from(conn.hostname()) {
-            Ok(host) => ConnectFut::Future {
+        match server_name(conn.hostname()) {
+            Some(host) => ConnectFut::Future {
                 connect: RustlsTlsConnector::from(Arc::clone(&self.connector))
                     .connect(host.to_owned(), stream),
                 connection: Some(conn),
             },
-            Err(_) => ConnectFut::InvalidServerName,
+            None => ConnectFut::InvalidServerName,
         }
     }
+}
+
+fn server_name(hostname: &str) -> Option<ServerName<'_>> {
+    if let Some(host) = hostname.strip_prefix('[') {
+        let addr = host.strip_suffix(']')?.parse::<Ipv6Addr>().ok()?;
+        return Some(ServerName::from(addr));
+    }
+
+    ServerName::try_from(hostname).ok()
 }
 
 /// Connect future for Rustls service.
@@ -163,6 +173,18 @@ where
                 tracing::trace!("TLS handshake success: {:?}", connection.hostname());
                 Poll::Ready(Ok(connection.replace_io(stream).1))
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::server_name;
+
+    #[test]
+    fn brackets_require_ipv6() {
+        for host in ["[localhost]", "[127.0.0.1]", "[::1", "::1]"] {
+            assert!(server_name(host).is_none(), "{host}");
         }
     }
 }

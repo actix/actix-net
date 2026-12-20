@@ -95,6 +95,43 @@ async fn accepts_connections() {
     assert_eq!(conn.ssl().selected_alpn_protocol(), Some(&b"http/1.1"[..]));
 }
 
+#[cfg(feature = "connect")]
+#[actix_rt::test]
+async fn rustls_connector_bracketed_ipv6() {
+    use actix_service::Service as _;
+    use actix_tls::connect::{rustls_0_23::TlsConnector, Connection};
+    use tokio_rustls_026::rustls::{ClientConfig, RootCertStore};
+
+    // Use IPv4 loopback for transport, but verify the IPv6 address in the certificate.
+    let rcgen::CertifiedKey { cert, signing_key } =
+        rcgen::generate_simple_self_signed(vec!["::1".to_owned()]).unwrap();
+    let config = rustls_server_config(cert.pem(), signing_key.serialize_pem());
+
+    let srv = TestServer::start(move || {
+        Acceptor::new(config.clone())
+            .map_err(|err| println!("Rustls error: {err:?}"))
+            .and_then(|_stream: TlsStream<TcpStream>| ready(Ok(())))
+    });
+
+    let mut roots = RootCertStore::empty();
+    roots.add(cert.der().clone()).unwrap();
+
+    let client = ClientConfig::builder_with_provider(aws_lc_rs::default_provider().into())
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+
+    let host = format!("[::1]:{}", srv.port());
+    let conn = TlsConnector::service(client.into())
+        .call(Connection::new(host.clone(), srv.connect().unwrap()))
+        .await
+        .unwrap();
+
+    assert_eq!(conn.hostname(), "[::1]");
+    assert_eq!(conn.request(), &host);
+}
+
 #[cfg(all(feature = "connect", feature = "native-tls"))]
 #[actix_rt::test]
 async fn accepts_native_tls_connector() {
