@@ -17,6 +17,16 @@ const LW: usize = 1024;
 /// High-water mark
 const HW: usize = 8 * 1024;
 
+fn reserve_buffer(buf: &mut BytesMut) {
+    let remaining = buf.capacity() - buf.len();
+
+    if remaining < LW {
+        // reserve counts from the current length, so the minimum capacity after this
+        // call is len + (HW - remaining). The buffer can grow more than requested.
+        buf.reserve(HW - remaining);
+    }
+}
+
 bitflags! {
     #[derive(Debug, Clone, Copy)]
     struct Flags: u8 {
@@ -58,7 +68,9 @@ pin_project! {
 impl<T, U> Framed<T, U> {
     /// Creates a framed transport from an I/O object and a codec.
     ///
-    /// Both buffers start empty. To supply buffered data, use [`Self::from_parts`].
+    /// Both buffers start empty with 8 KiB of capacity each, even for a one-way transport.
+    /// Use [`Self::from_parts`] to supply buffered data or pass it the result of
+    /// [`FramedParts::new`] to allocate each buffer on first use.
     pub fn new(io: T, codec: U) -> Framed<T, U> {
         Framed {
             io,
@@ -128,7 +140,7 @@ impl<T, U> Framed<T, U> {
     /// This checks only the buffer length. If it returns `false`, [`Sink::poll_ready()`] calls
     /// [`Self::flush()`] before accepting another item.
     pub fn is_write_ready(&self) -> bool {
-        self.write_buf.len() < HW
+        !self.is_write_buf_full()
     }
 
     /// Replaces the codec and preserves both buffers and the read state.
@@ -187,10 +199,7 @@ impl<T, U> Framed<T, U> {
         U: Encoder<I>,
     {
         let this = self.as_mut().project();
-        let remaining = this.write_buf.capacity() - this.write_buf.len();
-        if remaining < LW {
-            this.write_buf.reserve(HW - remaining);
-        }
+        reserve_buffer(this.write_buf);
 
         this.codec.encode(item, this.write_buf)
     }
@@ -252,21 +261,15 @@ impl<T, U> Framed<T, U> {
                         this.flags.insert(Flags::DECODE_ERROR);
                         return Poll::Ready(Some(Err(err)));
                     }
-                    _ => (), // Need more data
+                    Ok(None) => this.flags.remove(Flags::READABLE),
                 }
-
-                this.flags.remove(Flags::READABLE);
             }
 
             if this.flags.contains(Flags::EOF) {
                 return Poll::Ready(None);
             }
 
-            // Otherwise, try to read more data and try again. Make sure we've got room.
-            let remaining = this.read_buf.capacity() - this.read_buf.len();
-            if remaining < LW {
-                this.read_buf.reserve(HW - remaining)
-            }
+            reserve_buffer(this.read_buf);
 
             let cnt = match tokio_util::io::poll_read_buf(this.io, cx, this.read_buf) {
                 Poll::Pending => return Poll::Pending,
@@ -387,6 +390,9 @@ where
         f.debug_struct("Framed")
             .field("io", &self.io)
             .field("codec", &self.codec)
+            .field("read_buf_len", &self.read_buf.len())
+            .field("write_buf_len", &self.write_buf.len())
+            .field("flags", &self.flags)
             .finish()
     }
 }

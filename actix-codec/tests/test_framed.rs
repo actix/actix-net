@@ -67,6 +67,52 @@ fn maps_can_move_captured_values() {
 }
 
 #[test]
+fn debug_shows_buffer_lengths_and_flags_without_payloads() {
+    let mut parts = FramedParts::with_read_buf(42, BytesCodec, BytesMut::from("private input"));
+    parts.write_buf.extend_from_slice(b"secret output!");
+
+    let debug = format!("{:?}", Framed::from_parts(parts));
+
+    assert!(debug.contains("io: 42"));
+    assert!(debug.contains("codec: BytesCodec"));
+    assert!(debug.contains("read_buf_len: 13"));
+    assert!(debug.contains("write_buf_len: 14"));
+    assert!(debug.contains("flags: Flags(READABLE)"));
+    assert!(!debug.contains("private input"));
+    assert!(!debug.contains("secret output!"));
+}
+
+#[test]
+fn buffers_grow_only_below_the_low_water_mark() {
+    for remaining in [0, 1023, 1024, 1025] {
+        let (io, _handle) = tokio_test::io::Builder::new().build_with_handle();
+        let mut parts = FramedParts::new(io, LinesCodec::new());
+        let len = 2048 - remaining;
+
+        for buf in [&mut parts.read_buf, &mut parts.write_buf] {
+            *buf = BytesMut::with_capacity(2048);
+            buf.resize(len, b'x');
+        }
+
+        let mut framed = Framed::from_parts(parts);
+
+        // Keep the incomplete line in the read buffer and queue a line without flushing.
+        assert_pending!(task::spawn(&mut framed).poll_next());
+        Pin::new(&mut framed).write("y").unwrap();
+
+        let parts = framed.into_parts();
+
+        for buf in [parts.read_buf, parts.write_buf] {
+            if remaining < 1024 {
+                assert!(buf.capacity() >= len + (8192 - remaining));
+            } else {
+                assert_eq!(buf.capacity(), 2048);
+            }
+        }
+    }
+}
+
+#[test]
 fn prefilled_frame_is_ready_without_another_read() {
     // Keep the reader open without sending more data.
     let (io, _handle) = tokio_test::io::Builder::new().build_with_handle();
@@ -582,6 +628,11 @@ fn write_buffer_reports_high_water_mark() {
             .as_mut()
             .start_send(Bytes::from_static(b"x"))
             .unwrap();
+
+        assert!(framed.is_write_buf_full());
+        assert!(!framed.is_write_ready());
+
+        framed.as_mut().write(Bytes::from_static(b"y")).unwrap();
 
         assert!(framed.is_write_buf_full());
         assert!(!framed.is_write_ready());
