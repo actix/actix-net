@@ -403,6 +403,12 @@ impl ArbiterBuilder {
                 let _ = System::current()
                     .tx()
                     .send(SystemCommand::DeregisterArbiter(arb_id));
+
+                // Pending tasks can still access the system during runtime shutdown.
+                drop(rt);
+
+                // Dropping the last sender can wake the controller, which needs Tokio's thread locals.
+                System::clear_current();
             }
         })?;
 
