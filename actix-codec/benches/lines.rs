@@ -1,4 +1,4 @@
-//! Compare Actix and Tokio line codecs with fresh and reused buffers.
+//! These benchmarks compare Actix and Tokio line codecs with fresh and reused buffers.
 
 use std::{fmt::Debug, hint::black_box};
 
