@@ -2,7 +2,7 @@
 
 #![cfg(all(feature = "accept", feature = "rustls-0_23"))]
 
-use std::{net, sync::mpsc, task::Context, thread, time::Duration};
+use std::{future::poll_fn, net, sync::mpsc, task::Context, thread, time::Duration};
 
 use actix_service::{Service, ServiceFactory};
 use actix_tls::accept::{
@@ -12,7 +12,7 @@ use actix_tls::accept::{
 use futures_util::poll;
 use tokio::{net::TcpStream, runtime::LocalRuntime};
 use tokio_rustls_026::rustls::crypto::aws_lc_rs;
-use tokio_test::{assert_pending, assert_ready_ok};
+use tokio_test::{assert_pending, assert_ready_ok, task};
 
 // Keep this as the only test in this executable. The setting is process-wide.
 #[test]
@@ -42,15 +42,15 @@ fn initialized_threads_keep_their_tls_handshake_limit() {
             let acceptor = Acceptor::new(first_config);
             let service = new_service(&acceptor).await;
 
-            assert_handshake_limit(&service, 1).await;
+            assert_handshake_limit(&acceptor, &service, 1).await;
             initialized_tx.send(()).unwrap();
 
             updated_rx.recv_timeout(Duration::from_secs(5)).unwrap();
 
-            assert_handshake_limit(&service, 1).await;
+            assert_handshake_limit(&acceptor, &service, 1).await;
 
             let new_service = new_service(&acceptor).await;
-            assert_handshake_limit(&new_service, 1).await;
+            assert_handshake_limit(&acceptor, &new_service, 1).await;
         });
     });
 
@@ -65,7 +65,7 @@ fn initialized_threads_keep_their_tls_handshake_limit() {
             let acceptor = Acceptor::new(config);
             let service = new_service(&acceptor).await;
 
-            assert_handshake_limit(&service, 3).await;
+            assert_handshake_limit(&acceptor, &service, 3).await;
         });
     });
 
@@ -79,7 +79,7 @@ async fn new_service(acceptor: &Acceptor) -> AcceptorService {
         .unwrap()
 }
 
-async fn assert_handshake_limit(service: &AcceptorService, limit: usize) {
+async fn assert_handshake_limit(acceptor: &Acceptor, service: &AcceptorService, limit: usize) {
     let mut cx = Context::from_waker(std::task::Waker::noop());
     #[cfg(feature = "openssl")]
     let openssl = {
@@ -125,20 +125,31 @@ async fn assert_handshake_limit(service: &AcceptorService, limit: usize) {
         clients.push(client);
     }
 
-    assert_pending!(<AcceptorService as Service<TcpStream>>::poll_ready(
-        service, &mut cx
-    ));
-
     // Both backends must share capacity, even after a configuration change.
     #[cfg(feature = "openssl")]
     assert_pending!(openssl_ready(&mut cx));
 
+    // Each service can wait for the shared capacity on a separate task.
+    let other = new_service(acceptor).await;
+    let mut waiters = [service, &other].map(|svc| {
+        task::spawn(poll_fn(move |cx| {
+            <AcceptorService as Service<TcpStream>>::poll_ready(svc, cx)
+        }))
+    });
+
+    for waiter in &mut waiters {
+        assert_pending!(waiter.poll());
+        assert!(!waiter.is_woken());
+    }
+
     drop(handshakes.pop());
+
+    assert_eq!(waiters.each_ref().map(|task| task.is_woken()), [true, true]);
+
+    for waiter in &mut waiters {
+        assert_ready_ok!(waiter.poll());
+    }
 
     #[cfg(feature = "openssl")]
     assert_ready_ok!(openssl_ready(&mut cx));
-
-    assert_ready_ok!(<AcceptorService as Service<TcpStream>>::poll_ready(
-        service, &mut cx
-    ));
 }

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Wake all TLS acceptors waiting on the same thread when a handshake slot becomes available.
 - Minimum supported Rust version (MSRV) is now 1.89.
 
 ## 3.6.1

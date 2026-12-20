@@ -132,7 +132,6 @@ version = "3.0.2"
 dependencies = [
  "actix-rt",
  "futures-util",
- "local-waker",
  "pin-project-lite",
  "static_assertions",
 ]

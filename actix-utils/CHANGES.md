@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Wake all tasks waiting on a `Counter` when the count drops below capacity.
 - Minimum supported Rust version (MSRV) is now 1.89.
 
 ## 3.0.2
