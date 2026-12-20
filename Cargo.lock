@@ -8,6 +8,7 @@ version = "0.5.5"
 dependencies = [
  "bitflags",
  "bytes",
+ "codspeed-divan-compat",
  "criterion",
  "futures-core",
  "futures-sink",
