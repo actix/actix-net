@@ -70,17 +70,13 @@ pin_project! {
 impl<T, U> Framed<T, U> {
     /// Creates a framed transport from an I/O object and a codec.
     ///
-    /// Both buffers start empty with 8 KiB of capacity each, even for a one-way transport.
-    /// Use [`Self::from_parts()`] to supply buffered data or pass it the result of
-    /// [`FramedParts::new()`] to allocate each buffer on first use.
+    /// The first read attempt reserves 8 KiB for the read buffer. The first call to
+    /// [`Self::write()`] reserves 8 KiB for the write buffer. A one-way transport allocates
+    /// only the buffer it uses.
+    ///
+    /// Use [`Self::from_parts()`] to supply buffered data or preallocated buffers.
     pub fn new(io: T, codec: U) -> Framed<T, U> {
-        Framed {
-            io,
-            codec,
-            flags: Flags::empty(),
-            read_buf: BytesMut::with_capacity(HW),
-            write_buf: BytesMut::with_capacity(HW),
-        }
+        Self::from_parts(FramedParts::new(io, codec))
     }
 }
 

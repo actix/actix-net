@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Changed `Framed::new()` to allocate each buffer on first use.
 - Limited the newline search in `LinesCodec` to the configured maximum line length plus the CRLF delimiter.
 
 ## 0.5.5
