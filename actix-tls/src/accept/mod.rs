@@ -9,54 +9,18 @@ use std::{
 
 use actix_utils::counter::Counter;
 
-#[cfg(any(
-    feature = "openssl",
-    feature = "rustls-0_20",
-    feature = "rustls-0_21",
-    feature = "rustls-0_22",
-    feature = "rustls-0_23",
-    feature = "native-tls",
-))]
 mod limit;
 
-#[cfg(feature = "openssl")]
-pub mod openssl;
-
-#[cfg(feature = "rustls-0_20")]
-pub mod rustls_0_20;
-
-#[doc(hidden)]
-#[cfg(feature = "rustls-0_20")]
-pub use rustls_0_20 as rustls;
-
-#[cfg(feature = "rustls-0_21")]
-pub mod rustls_0_21;
-
-#[cfg(feature = "rustls-0_22")]
-pub mod rustls_0_22;
-
-#[cfg(feature = "rustls-0_23")]
-pub mod rustls_0_23;
-
-#[cfg(feature = "native-tls")]
-pub mod native_tls;
+pub use self::limit::{HandshakeLimit, HandshakePermit};
 
 static MAX_CONN: AtomicUsize = AtomicUsize::new(256);
-
-#[cfg(any(
-    feature = "openssl",
-    feature = "rustls-0_20",
-    feature = "rustls-0_21",
-    feature = "rustls-0_22",
-    feature = "rustls-0_23",
-    feature = "native-tls",
-))]
-pub(crate) const DEFAULT_TLS_HANDSHAKE_TIMEOUT: std::time::Duration =
-    std::time::Duration::from_secs(3);
 
 thread_local! {
     static MAX_CONN_COUNTER: Counter = Counter::new(MAX_CONN.load(Ordering::Relaxed));
 }
+
+/// Default time allowed for a TLS accept handshake.
+pub const DEFAULT_TLS_HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Sets the maximum number of concurrent TLS handshakes per thread.
 ///
@@ -75,7 +39,7 @@ pub fn max_concurrent_tls_connect(num: usize) {
 
 /// TLS handshake error, TLS timeout, or inner service error.
 ///
-/// All TLS acceptors from this crate will return the `SvcErr` type parameter as [`Infallible`],
+/// Actix TLS acceptors return the `SvcErr` type parameter as [`Infallible`],
 /// which can be cast to your own service type, inferred or otherwise, using [`into_service_error`].
 ///
 /// [`into_service_error`]: Self::into_service_error

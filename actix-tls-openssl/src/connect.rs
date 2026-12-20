@@ -12,12 +12,11 @@ use std::{
 
 use actix_rt::net::ActixStream;
 use actix_service::{Service, ServiceFactory};
+use actix_tls::connect::{Connection, Host};
 use futures_core::ready;
 use openssl::ssl::SslConnector;
 use tokio_openssl::SslStream as AsyncSslStream;
 use tracing::trace;
-
-use crate::connect::{Connection, Host};
 
 pub mod reexports {
     //! Re-exports from `openssl` and `tokio-openssl` that are useful for connectors.

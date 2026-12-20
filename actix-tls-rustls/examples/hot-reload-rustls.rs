@@ -1,6 +1,6 @@
 //! Reload TLS credentials without restarting the server.
 //!
-//! See `examples/hot-reload.md` for run and verification instructions.
+//! See [the hot reload guide](https://github.com/actix/actix-net/blob/main/actix-tls/examples/hot-reload.md) for run and verification instructions.
 
 use std::{
     fs::File,
@@ -12,11 +12,11 @@ use std::{
 
 use actix_server::Server;
 use actix_service::ServiceFactoryExt as _;
-use actix_tls::accept::rustls_0_23::{Acceptor, TlsStream};
+use actix_tls_rustls::accept::{Acceptor, TlsStream};
 use arc_swap::ArcSwap;
 use futures_util::future::ok;
 use tokio::net::TcpStream;
-use tokio_rustls_026::rustls::{
+use tokio_rustls::rustls::{
     self,
     crypto::CryptoProvider,
     server::{ClientHello, ResolvesServerCert},

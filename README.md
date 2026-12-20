@@ -9,7 +9,7 @@
 
 ## Examples
 
-See example folders for [`actix-server`](./actix-server/examples) and [`actix-tls`](./actix-tls/examples).
+See example folders for [`actix-server`](./actix-server/examples), [`actix-tls-rustls`](./actix-tls-rustls/examples), and [`actix-tls-openssl`](./actix-tls-openssl/examples).
 
 ## MSRV
 

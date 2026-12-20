@@ -1,4 +1,4 @@
-//! `rustls` v0.23 based TLS connection acceptor service.
+//! `openssl` based TLS acceptor service.
 //!
 //! See [`Acceptor`] for main service factory docs.
 
@@ -8,37 +8,33 @@ use std::{
     future::Future,
     io::{self, IoSlice},
     pin::Pin,
-    sync::Arc,
     task::{Context, Poll},
     time::Duration,
 };
 
 use actix_rt::net::ActixStream;
 use actix_service::{Service, ServiceFactory};
+use actix_tls::accept::{HandshakeLimit, HandshakePermit, TlsError, DEFAULT_TLS_HANDSHAKE_TIMEOUT};
+use openssl::ssl::{Error, Ssl, SslAcceptor};
 use pin_project_lite::pin_project;
 use tokio::{
     io::{AsyncRead, AsyncWrite, ReadBuf, Ready},
     time::{sleep, Sleep},
 };
-use tokio_rustls::{Accept, TlsAcceptor};
-use tokio_rustls_026 as tokio_rustls;
-
-use super::{
-    limit::{HandshakeLimit, HandshakePermit},
-    TlsError, DEFAULT_TLS_HANDSHAKE_TIMEOUT,
-};
 
 pub mod reexports {
-    //! Re-exports from `rustls` that are useful for acceptors.
+    //! Re-exports from `openssl` that are useful for acceptors.
 
-    pub use tokio_rustls_026::rustls::ServerConfig;
+    pub use openssl::ssl::{
+        AlpnError, Error, HandshakeError, Ssl, SslAcceptor, SslAcceptorBuilder,
+    };
 }
 
-/// Wraps a `rustls` based async TLS stream in order to implement [`ActixStream`].
-pub struct TlsStream<IO>(tokio_rustls::server::TlsStream<IO>);
+/// Wraps an `openssl` based async TLS stream in order to implement [`ActixStream`].
+pub struct TlsStream<IO>(tokio_openssl::SslStream<IO>);
 
-impl_more::impl_from!(<IO> in tokio_rustls::server::TlsStream<IO> => TlsStream<IO>);
-impl_more::impl_deref_and_mut!(<IO> in TlsStream<IO> => tokio_rustls::server::TlsStream<IO>);
+impl_more::impl_from!(<IO> in tokio_openssl::SslStream<IO> => TlsStream<IO>);
+impl_more::impl_deref_and_mut!(<IO> in TlsStream<IO> => tokio_openssl::SslStream<IO>);
 
 impl<IO: ActixStream> AsyncRead for TlsStream<IO> {
     fn poll_read(
@@ -82,25 +78,26 @@ impl<IO: ActixStream> AsyncWrite for TlsStream<IO> {
 
 impl<IO: ActixStream> ActixStream for TlsStream<IO> {
     fn poll_read_ready(&self, cx: &mut Context<'_>) -> Poll<io::Result<Ready>> {
-        IO::poll_read_ready((**self).get_ref().0, cx)
+        IO::poll_read_ready((**self).get_ref(), cx)
     }
 
     fn poll_write_ready(&self, cx: &mut Context<'_>) -> Poll<io::Result<Ready>> {
-        IO::poll_write_ready((**self).get_ref().0, cx)
+        IO::poll_write_ready((**self).get_ref(), cx)
     }
 }
 
-/// Accept TLS connections via the `rustls` crate.
+/// Accept TLS connections via the `openssl` crate.
 pub struct Acceptor {
-    config: Arc<reexports::ServerConfig>,
+    acceptor: SslAcceptor,
     handshake_timeout: Duration,
 }
 
 impl Acceptor {
-    /// Constructs `rustls` based acceptor service factory.
-    pub fn new(config: reexports::ServerConfig) -> Self {
+    /// Create `openssl` based acceptor service factory.
+    #[inline]
+    pub fn new(acceptor: SslAcceptor) -> Self {
         Acceptor {
-            config: Arc::new(config),
+            acceptor,
             handshake_timeout: DEFAULT_TLS_HANDSHAKE_TIMEOUT,
         }
     }
@@ -115,9 +112,10 @@ impl Acceptor {
 }
 
 impl Clone for Acceptor {
+    #[inline]
     fn clone(&self) -> Self {
         Self {
-            config: self.config.clone(),
+            acceptor: self.acceptor.clone(),
             handshake_timeout: self.handshake_timeout,
         }
     }
@@ -125,7 +123,7 @@ impl Clone for Acceptor {
 
 impl<IO: ActixStream> ServiceFactory<IO> for Acceptor {
     type Response = TlsStream<IO>;
-    type Error = TlsError<io::Error, Infallible>;
+    type Error = TlsError<Error, Infallible>;
     type Config = ();
     type Service = AcceptorService;
     type InitError = ();
@@ -133,43 +131,46 @@ impl<IO: ActixStream> ServiceFactory<IO> for Acceptor {
 
     fn new_service(&self, _: ()) -> Self::Future {
         ready(Ok(AcceptorService {
-            acceptor: self.config.clone().into(),
+            acceptor: self.acceptor.clone(),
             limit: HandshakeLimit::current(),
             handshake_timeout: self.handshake_timeout,
         }))
     }
 }
 
-/// Rustls based acceptor service.
+/// OpenSSL based acceptor service.
 pub struct AcceptorService {
-    acceptor: TlsAcceptor,
+    acceptor: SslAcceptor,
     limit: HandshakeLimit,
     handshake_timeout: Duration,
 }
 
 impl<IO: ActixStream> Service<IO> for AcceptorService {
     type Response = TlsStream<IO>;
-    type Error = TlsError<io::Error, Infallible>;
+    type Error = TlsError<Error, Infallible>;
     type Future = AcceptFut<IO>;
 
-    fn poll_ready(&self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        self.limit.poll_ready(cx)
+    fn poll_ready(&self, ctx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        self.limit.poll_ready(ctx)
     }
 
-    fn call(&self, req: IO) -> Self::Future {
+    fn call(&self, io: IO) -> Self::Future {
+        let ssl_ctx = self.acceptor.context();
+        let ssl = Ssl::new(ssl_ctx).expect("Provided SSL acceptor was invalid.");
+
         AcceptFut {
-            fut: self.acceptor.accept(req),
-            timeout: sleep(self.handshake_timeout),
             _guard: self.limit.acquire(),
+            timeout: sleep(self.handshake_timeout),
+            stream: Some(tokio_openssl::SslStream::new(ssl, io).unwrap()),
         }
     }
 }
 
 pin_project! {
-    /// Accept future for Rustls service.
+    /// Accept future for OpenSSL service.
     #[doc(hidden)]
     pub struct AcceptFut<IO: ActixStream> {
-        fut: Accept<IO>,
+        stream: Option<tokio_openssl::SslStream<IO>>,
         #[pin]
         timeout: Sleep,
         _guard: HandshakePermit,
@@ -177,12 +178,17 @@ pin_project! {
 }
 
 impl<IO: ActixStream> Future for AcceptFut<IO> {
-    type Output = Result<TlsStream<IO>, TlsError<io::Error, Infallible>>;
+    type Output = Result<TlsStream<IO>, TlsError<Error, Infallible>>;
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        let mut this = self.project();
-        match Pin::new(&mut this.fut).poll(cx) {
-            Poll::Ready(Ok(stream)) => Poll::Ready(Ok(TlsStream(stream))),
+        let this = self.project();
+
+        match Pin::new(this.stream.as_mut().unwrap()).poll_accept(cx) {
+            Poll::Ready(Ok(())) => Poll::Ready(Ok(this
+                .stream
+                .take()
+                .expect("Acceptor should not be polled after it has completed.")
+                .into())),
             Poll::Ready(Err(err)) => Poll::Ready(Err(TlsError::Tls(err))),
             Poll::Pending => this.timeout.poll(cx).map(|_| Err(TlsError::Timeout)),
         }
