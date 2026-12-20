@@ -88,16 +88,16 @@ impl Decoder for LinesCodec {
     type Error = io::Error;
 
     fn decode(&mut self, src: &mut BytesMut) -> Result<Option<Self::Item>, Self::Error> {
-        self.decode_line(src, false)
+        self.decode_line::<false>(src)
     }
 
     fn decode_eof(&mut self, src: &mut BytesMut) -> Result<Option<Self::Item>, Self::Error> {
-        self.decode_line(src, true)
+        self.decode_line::<true>(src)
     }
 }
 
 impl LinesCodec {
-    fn decode_line(&mut self, src: &mut BytesMut, eof: bool) -> io::Result<Option<String>> {
+    fn decode_line<const EOF: bool>(&mut self, src: &mut BytesMut) -> io::Result<Option<String>> {
         // Framed appends bytes after an incomplete decode. Rescan if the buffer did not
         // grow. We cannot distinguish a longer replacement from appended bytes.
         let start = if self.next_index < src.len() {
@@ -120,7 +120,7 @@ impl LinesCodec {
 
         let consumed = match newline {
             Some(index) => index + 1,
-            None if !eof => {
+            None if !EOF => {
                 self.next_index = src.len();
                 return Ok(None);
             }
@@ -133,10 +133,10 @@ impl LinesCodec {
             return Ok(None);
         }
 
-        let line = src.split_to(line.len()).freeze();
-        src.advance(consumed - line.len());
+        let line = line.to_vec();
+        src.advance(consumed);
 
-        String::from_utf8(line.to_vec())
+        String::from_utf8(line)
             .map(Some)
             .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))
     }
