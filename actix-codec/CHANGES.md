@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed `Framed::from_parts` to decode buffered frames before waiting for more input.
 - Minimum supported Rust version (MSRV) is now 1.89.
 
 ## 0.5.4

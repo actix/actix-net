@@ -54,18 +54,45 @@ fn parts_and_maps_preserve_buffers_and_transform_values() {
 }
 
 #[test]
-fn parts_with_read_buffer_append_input_before_decoding() {
-    let io = tokio_test::io::Builder::new().read(b"fix\n").build();
-    let parts = FramedParts::with_read_buf(io, LinesCodec::new(), BytesMut::from("pre"));
+fn prefilled_frame_is_ready_without_another_read() {
+    // Keep the reader open without sending more data.
+    let (io, _handle) = tokio_test::io::Builder::new().build_with_handle();
+    let parts = FramedParts::with_read_buf(io, LinesCodec::new(), BytesMut::from("ok\n"));
     let mut framed = Framed::from_parts(parts);
 
     task::spawn(()).enter(|cx, _| {
-        assert_eq!(
-            assert_ready!(Pin::new(&mut framed).poll_next(cx))
-                .unwrap()
-                .unwrap(),
-            "prefix"
-        );
+        let item = assert_ready!(Pin::new(&mut framed).poll_next(cx));
+        assert_eq!(item.unwrap().unwrap(), "ok");
+    });
+}
+
+#[test]
+fn prefilled_frame_in_public_read_buf_is_ready() {
+    let (io, _handle) = tokio_test::io::Builder::new().build_with_handle();
+    let mut parts = FramedParts::new(io, LinesCodec::new());
+    parts.read_buf.extend_from_slice(b"ok\n");
+    let mut framed = Framed::from_parts(parts);
+
+    task::spawn(()).enter(|cx, _| {
+        let item = assert_ready!(Pin::new(&mut framed).poll_next(cx));
+        assert_eq!(item.unwrap().unwrap(), "ok");
+    });
+}
+
+#[test]
+fn prefilled_frame_waits_for_missing_bytes() {
+    let (io, mut handle) = tokio_test::io::Builder::new().build_with_handle();
+    let parts = FramedParts::with_read_buf(io, LinesCodec::new(), BytesMut::from("pre"));
+    let mut framed = Framed::from_parts(parts);
+    let mut task = task::spawn(());
+
+    task.enter(|cx, _| assert_pending!(Pin::new(&mut framed).poll_next(cx)));
+
+    handle.read(b"fix\n");
+
+    task.enter(|cx, _| {
+        let item = assert_ready!(Pin::new(&mut framed).poll_next(cx));
+        assert_eq!(item.unwrap().unwrap(), "prefix");
     });
 }
 

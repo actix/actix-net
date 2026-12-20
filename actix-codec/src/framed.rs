@@ -339,7 +339,11 @@ impl<T, U> Framed<T, U> {
     ///
     /// These objects take a stream, a read buffer and a write buffer. These fields can be obtained
     /// from an existing `Framed` with the `into_parts` method.
-    pub fn from_parts(parts: FramedParts<T, U>) -> Framed<T, U> {
+    pub fn from_parts(mut parts: FramedParts<T, U>) -> Framed<T, U> {
+        if !parts.read_buf.is_empty() {
+            parts.flags.insert(Flags::READABLE);
+        }
+
         Framed {
             io: parts.io,
             codec: parts.codec,
