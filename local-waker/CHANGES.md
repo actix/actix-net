@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.1.6
+
+- Avoid UB and waker leak when a replaced waker's destructor calls `register` or `take` on the same `LocalWaker`.
+
 ## 0.1.5
 
 - Avoid `Waker::clone` on second registration.
