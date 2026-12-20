@@ -1,5 +1,7 @@
 //! The [`Host`] trait.
 
+use std::net::Ipv6Addr;
+
 /// An interface for types where host parts (hostname and port) can be derived.
 ///
 /// The [WHATWG URL Standard] defines the terminology used for this trait and its methods.
@@ -61,6 +63,7 @@ fn split_host(host: &str) -> (&str, Option<&str>) {
     }
 
     match host.split_once(':') {
+        Some((_, rest)) if rest.contains(':') && host.parse::<Ipv6Addr>().is_ok() => (host, None),
         Some((hostname, port)) => (hostname, Some(port)),
         None => (host, None),
     }
@@ -101,11 +104,28 @@ mod tests {
         assert_connection_info_eq!("[::1]".to_owned(), "[::1]", None);
     }
 
+    #[test]
+    fn unbracketed_ipv6_hosts() {
+        assert_connection_info_eq!("::1", "::1", None);
+        assert_connection_info_eq!("2001:db8::1".to_owned(), "2001:db8::1", None);
+    }
+
     #[actix_rt::test]
     async fn bracketed_ipv6_host_resolves_to_socket_address() {
         let request = ConnectInfo::new("[::1]:8080");
         let resolved = Resolver::default().service().call(request).await.unwrap();
         let expected = "[::1]:8080".parse::<SocketAddr>().unwrap();
+
+        assert_eq!(resolved.addrs().collect::<Vec<_>>(), vec![expected]);
+    }
+
+    #[actix_rt::test]
+    async fn unbracketed_ipv6_host_resolves_to_socket_address() {
+        let request = ConnectInfo::new("2001:db8::1").set_port(443);
+        assert_eq!(request.hostname(), "2001:db8::1");
+
+        let resolved = Resolver::default().service().call(request).await.unwrap();
+        let expected = "[2001:db8::1]:443".parse::<SocketAddr>().unwrap();
 
         assert_eq!(resolved.addrs().collect::<Vec<_>>(), vec![expected]);
     }
