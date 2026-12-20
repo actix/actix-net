@@ -280,6 +280,24 @@ fn read_error_is_returned() {
 }
 
 #[test]
+fn read_error_preserves_partial_frame() {
+    let io = tokio_test::io::Builder::new()
+        .read(b"part")
+        .read_error(io::ErrorKind::Interrupted.into())
+        .read(b"ial\n")
+        .build();
+    let mut framed = task::spawn(Framed::new(io, LinesCodec::new()));
+
+    let err = assert_ready!(framed.poll_next()).unwrap().unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::Interrupted);
+    assert!(!framed.is_read_buf_empty());
+
+    let line = assert_ready!(framed.poll_next()).unwrap().unwrap();
+    assert_eq!(line, "partial");
+    assert!(assert_ready!(framed.poll_next()).is_none());
+}
+
+#[test]
 fn decode_errors_are_returned_before_and_at_eof() {
     for input in [&b"\xff\n"[..], &b"\xff"[..]] {
         let io = tokio_test::io::Builder::new().read(input).build();
