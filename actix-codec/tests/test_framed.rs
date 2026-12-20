@@ -349,21 +349,90 @@ fn read_buffer_grows_for_large_frames() {
     assert_eq!(assert_ready!(framed.poll_next()).unwrap().unwrap(), line);
 }
 
+#[derive(Debug)]
+enum Action {
+    Write(Poll<io::Result<usize>>),
+    Flush(Poll<io::Result<()>>),
+    Shutdown(Poll<io::Result<()>>),
+}
+
 #[derive(Default)]
-struct Writer {
-    writes: VecDeque<Poll<io::Result<usize>>>,
-    flushes: VecDeque<Poll<io::Result<()>>>,
-    shutdowns: VecDeque<Poll<io::Result<()>>>,
+struct ScriptedWriter {
+    actions: VecDeque<Action>,
     written: Vec<u8>,
 }
 
-impl AsyncWrite for Writer {
+impl ScriptedWriter {
+    fn new() -> Self {
+        Self::default()
+    }
+
+    fn then(mut self, action: Action) -> Self {
+        self.actions.push_back(action);
+
+        self
+    }
+
+    fn write(self, len: usize) -> Self {
+        self.then(Action::Write(Poll::Ready(Ok(len))))
+    }
+
+    fn write_pending(self) -> Self {
+        self.then(Action::Write(Poll::Pending))
+    }
+
+    fn write_error(self, kind: io::ErrorKind) -> Self {
+        self.then(Action::Write(Poll::Ready(Err(kind.into()))))
+    }
+
+    fn flush_ok(self) -> Self {
+        self.then(Action::Flush(Poll::Ready(Ok(()))))
+    }
+
+    fn flush_pending(self) -> Self {
+        self.then(Action::Flush(Poll::Pending))
+    }
+
+    fn flush_error(self, kind: io::ErrorKind) -> Self {
+        self.then(Action::Flush(Poll::Ready(Err(kind.into()))))
+    }
+
+    fn shutdown_ok(self) -> Self {
+        self.then(Action::Shutdown(Poll::Ready(Ok(()))))
+    }
+
+    fn shutdown_pending(self) -> Self {
+        self.then(Action::Shutdown(Poll::Pending))
+    }
+
+    fn shutdown_error(self, kind: io::ErrorKind) -> Self {
+        self.then(Action::Shutdown(Poll::Ready(Err(kind.into()))))
+    }
+}
+
+impl Drop for ScriptedWriter {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            assert!(
+                self.actions.is_empty(),
+                "unconsumed actions: {:?}",
+                self.actions
+            );
+        }
+    }
+}
+
+impl AsyncWrite for ScriptedWriter {
     fn poll_write(
         mut self: Pin<&mut Self>,
         _: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
-        let result = self.writes.pop_front().expect("unexpected write");
+        let result = match self.actions.pop_front() {
+            Some(Action::Write(result)) => result,
+            Some(next) => panic!("unexpected poll_write, expected {next:?}"),
+            None => panic!("unexpected poll_write, script exhausted"),
+        };
 
         if let Poll::Ready(Ok(len)) = result {
             self.written.extend_from_slice(&buf[..len]);
@@ -373,21 +442,30 @@ impl AsyncWrite for Writer {
     }
 
     fn poll_flush(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
-        self.flushes.pop_front().expect("unexpected flush")
+        match self.actions.pop_front() {
+            Some(Action::Flush(result)) => result,
+            Some(next) => panic!("unexpected poll_flush, expected {next:?}"),
+            None => panic!("unexpected poll_flush, script exhausted"),
+        }
     }
 
     fn poll_shutdown(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
-        self.shutdowns.pop_front().expect("unexpected shutdown")
+        match self.actions.pop_front() {
+            Some(Action::Shutdown(result)) => result,
+            Some(next) => panic!("unexpected poll_shutdown, expected {next:?}"),
+            None => panic!("unexpected poll_shutdown, script exhausted"),
+        }
     }
 }
 
 #[test]
 fn partial_writes_preserve_remaining_bytes_while_pending() {
-    let io = Writer {
-        writes: [Poll::Ready(Ok(2)), Poll::Pending, Poll::Ready(Ok(3))].into(),
-        flushes: [Poll::Pending, Poll::Ready(Ok(()))].into(),
-        ..Writer::default()
-    };
+    let io = ScriptedWriter::new()
+        .write(2)
+        .write_pending()
+        .write(3)
+        .flush_pending()
+        .flush_ok();
     let framed = Framed::from_parts(FramedParts::new(io, BytesCodec));
 
     task::spawn(framed).enter(|cx, mut framed| {
@@ -411,17 +489,7 @@ fn partial_writes_preserve_remaining_bytes_while_pending() {
 
 #[test]
 fn write_errors_preserve_unsent_bytes() {
-    for (result, expected) in [
-        (Ok(0), io::ErrorKind::WriteZero),
-        (
-            Err(io::ErrorKind::BrokenPipe.into()),
-            io::ErrorKind::BrokenPipe,
-        ),
-    ] {
-        let io = Writer {
-            writes: [Poll::Ready(result)].into(),
-            ..Writer::default()
-        };
+    fn check(io: ScriptedWriter, expected: io::ErrorKind) {
         let mut task = task::spawn(Framed::new(io, BytesCodec));
 
         task.enter(|cx, mut framed| {
@@ -441,14 +509,17 @@ fn write_errors_preserve_unsent_bytes() {
 
         assert_eq!(task.into_inner().into_parts().write_buf, "hello");
     }
+
+    check(ScriptedWriter::new().write(0), io::ErrorKind::WriteZero);
+    check(
+        ScriptedWriter::new().write_error(io::ErrorKind::BrokenPipe),
+        io::ErrorKind::BrokenPipe,
+    );
 }
 
 #[test]
 fn underlying_flush_error_is_returned() {
-    let io = Writer {
-        flushes: [Poll::Ready(Err(io::ErrorKind::BrokenPipe.into()))].into(),
-        ..Writer::default()
-    };
+    let io = ScriptedWriter::new().flush_error(io::ErrorKind::BrokenPipe);
     let framed = Framed::new(io, BytesCodec);
 
     task::spawn(framed).enter(|cx, mut framed| {
@@ -463,7 +534,8 @@ fn underlying_flush_error_is_returned() {
 
 #[test]
 fn close_drains_queued_bytes_without_an_explicit_flush() {
-    let framed = Framed::new(Vec::new(), BytesCodec);
+    let io = ScriptedWriter::new().write(5).flush_ok().shutdown_ok();
+    let framed = Framed::new(io, BytesCodec);
 
     task::spawn(framed).enter(|cx, mut sink| {
         assert_ready!(sink.as_mut().poll_ready(cx)).unwrap();
@@ -472,22 +544,17 @@ fn close_drains_queued_bytes_without_an_explicit_flush() {
             .unwrap();
 
         assert_ready!(sink.as_mut().poll_close(cx)).unwrap();
-        assert_eq!(sink.io_ref(), b"hello");
+        assert_eq!(sink.io_ref().written, b"hello");
         assert!(sink.is_write_buf_empty());
     });
 }
 
 #[test]
 fn close_resumes_a_pending_write_and_propagates_errors() {
-    let io = Writer {
-        writes: [
-            Poll::Ready(Ok(2)),
-            Poll::Pending,
-            Poll::Ready(Err(io::ErrorKind::BrokenPipe.into())),
-        ]
-        .into(),
-        ..Writer::default()
-    };
+    let io = ScriptedWriter::new()
+        .write(2)
+        .write_pending()
+        .write_error(io::ErrorKind::BrokenPipe);
     let mut task = task::spawn(Framed::new(io, BytesCodec));
 
     task.enter(|cx, mut framed| {
@@ -509,29 +576,28 @@ fn close_resumes_a_pending_write_and_propagates_errors() {
 
 #[test]
 fn close_waits_for_flush_and_shutdown() {
-    let io = Writer {
-        flushes: [Poll::Pending, Poll::Ready(Ok(())), Poll::Ready(Ok(()))].into(),
-        shutdowns: [Poll::Pending, Poll::Ready(Ok(()))].into(),
-        ..Writer::default()
-    };
+    let io = ScriptedWriter::new()
+        .flush_pending()
+        .flush_ok()
+        .shutdown_pending()
+        .flush_ok()
+        .shutdown_ok();
     let framed = Framed::new(io, BytesCodec);
 
     task::spawn(framed).enter(|cx, mut framed| {
         assert_pending!(framed.as_mut().poll_close(cx));
-        assert_eq!(framed.io_ref().shutdowns.len(), 2);
+        assert_eq!(framed.io_ref().actions.len(), 4);
 
         assert_pending!(framed.as_mut().poll_close(cx));
+        assert_eq!(framed.io_ref().actions.len(), 2);
+
         assert_ready!(framed.as_mut().poll_close(cx)).unwrap();
-        assert!(framed.io_ref().shutdowns.is_empty());
     });
 }
 
 #[test]
 fn close_returns_flush_error_without_shutdown() {
-    let io = Writer {
-        flushes: [Poll::Ready(Err(io::ErrorKind::BrokenPipe.into()))].into(),
-        ..Writer::default()
-    };
+    let io = ScriptedWriter::new().flush_error(io::ErrorKind::BrokenPipe);
     let framed = Framed::new(io, BytesCodec);
 
     task::spawn(framed).enter(|cx, mut framed| {
@@ -546,11 +612,9 @@ fn close_returns_flush_error_without_shutdown() {
 
 #[test]
 fn close_returns_shutdown_error_after_flush() {
-    let io = Writer {
-        flushes: [Poll::Ready(Ok(()))].into(),
-        shutdowns: [Poll::Ready(Err(io::ErrorKind::ConnectionReset.into()))].into(),
-        ..Writer::default()
-    };
+    let io = ScriptedWriter::new()
+        .flush_ok()
+        .shutdown_error(io::ErrorKind::ConnectionReset);
     let framed = Framed::new(io, BytesCodec);
 
     task::spawn(framed).enter(|cx, mut framed| {
@@ -560,9 +624,6 @@ fn close_returns_shutdown_error_after_flush() {
                 .kind(),
             io::ErrorKind::ConnectionReset
         );
-
-        assert!(framed.io_ref().flushes.is_empty());
-        assert!(framed.io_ref().shutdowns.is_empty());
     });
 }
 
@@ -595,7 +656,7 @@ fn write_buffers_bytes_and_returns_encoder_errors_without_a_writer() {
 
 #[test]
 fn encode_error_is_returned_without_writing_to_io() {
-    let framed = Framed::new(Writer::default(), RejectEncoder);
+    let framed = Framed::new(ScriptedWriter::new(), RejectEncoder);
 
     task::spawn(framed).enter(|cx, mut framed| {
         assert_ready!(framed.as_mut().poll_ready(cx)).unwrap();
@@ -611,7 +672,7 @@ fn encode_error_is_returned_without_writing_to_io() {
 
 #[test]
 fn write_buffer_reports_high_water_mark() {
-    let framed = Framed::new(Writer::default(), BytesCodec);
+    let framed = Framed::new(ScriptedWriter::new(), BytesCodec);
 
     task::spawn(framed).enter(|cx, mut framed| {
         assert_ready!(framed.as_mut().poll_ready(cx)).unwrap();
@@ -644,19 +705,15 @@ fn poll_ready_drains_a_full_buffer_before_accepting_more_bytes() {
     const FRAMES: u32 = 2048;
 
     let expected = (0..=FRAMES).flat_map(u32::to_be_bytes).collect::<Vec<_>>();
-    let io = Writer {
-        writes: [
-            Poll::Pending,
-            Poll::Ready(Ok(2048)),
-            Poll::Ready(Ok(2048)),
-            Poll::Ready(Ok(2048)),
-            Poll::Ready(Ok(2048)),
-            Poll::Ready(Ok(4)),
-        ]
-        .into(),
-        flushes: [Poll::Ready(Ok(())), Poll::Ready(Ok(()))].into(),
-        ..Writer::default()
-    };
+    let io = ScriptedWriter::new()
+        .write_pending()
+        .write(2048)
+        .write(2048)
+        .write(2048)
+        .write(2048)
+        .flush_ok()
+        .write(4)
+        .flush_ok();
     let framed = Framed::new(io, BytesCodec);
 
     task::spawn(framed).enter(|cx, mut sink| {
@@ -676,7 +733,7 @@ fn poll_ready_drains_a_full_buffer_before_accepting_more_bytes() {
         assert_eq!(sink.io_ref().written, expected[..8 * 1024]);
         assert!(sink.is_write_buf_empty());
         assert!(sink.is_write_ready());
-        assert_eq!(sink.io_ref().flushes.len(), 1);
+        assert_eq!(sink.io_ref().actions.len(), 2);
 
         sink.as_mut()
             .start_send(Bytes::copy_from_slice(&FRAMES.to_be_bytes()))
@@ -685,7 +742,5 @@ fn poll_ready_drains_a_full_buffer_before_accepting_more_bytes() {
         assert_ready!(sink.as_mut().poll_flush(cx)).unwrap();
         assert_eq!(sink.io_ref().written, expected);
         assert!(sink.is_write_buf_empty());
-        assert!(sink.io_ref().writes.is_empty());
-        assert!(sink.io_ref().flushes.is_empty());
     });
 }
