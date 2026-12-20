@@ -1,6 +1,6 @@
 use std::io;
 
-use bytes::{Buf, BufMut, Bytes, BytesMut};
+use bytes::{Buf, BufMut, BytesMut};
 use memchr::memchr;
 
 use super::{Decoder, Encoder};
@@ -88,11 +88,16 @@ impl Decoder for LinesCodec {
     type Error = io::Error;
 
     fn decode(&mut self, src: &mut BytesMut) -> Result<Option<Self::Item>, Self::Error> {
-        if src.is_empty() {
-            self.next_index = 0;
-            return Ok(None);
-        }
+        self.decode_line(src, false)
+    }
 
+    fn decode_eof(&mut self, src: &mut BytesMut) -> Result<Option<Self::Item>, Self::Error> {
+        self.decode_line(src, true)
+    }
+}
+
+impl LinesCodec {
+    fn decode_line(&mut self, src: &mut BytesMut, eof: bool) -> io::Result<Option<String>> {
         // Framed appends bytes after an incomplete decode. Rescan if the buffer did not
         // grow. We cannot distinguish a longer replacement from appended bytes.
         let start = if self.next_index < src.len() {
@@ -101,93 +106,40 @@ impl Decoder for LinesCodec {
             0
         };
 
-        let len = match memchr(b'\n', &src[start..]) {
-            Some(n) => start + n,
-            None => {
-                let max = self.max_length;
-                if max != usize::MAX {
-                    // No delimiter yet; if current buffered data already exceeds the maximum line
-                    // length, abort to avoid unbounded memory growth.
-                    let max_cr = max.saturating_add(1);
+        let newline = memchr(b'\n', &src[start..]).map(|n| start + n);
+        let bytes = &src[..newline.unwrap_or(src.len())];
 
-                    if src.len() > max && !(src.len() == max_cr && src.last() == Some(&b'\r')) {
-                        return Err(io::Error::new(
-                            io::ErrorKind::InvalidData,
-                            "max line length exceeded",
-                        ));
-                    }
-                }
+        // A trailing CR can be the first byte of a CRLF split across reads.
+        let line = bytes.strip_suffix(b"\r").unwrap_or(bytes);
+        if line.len() > self.max_length {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "max line length exceeded",
+            ));
+        }
 
+        let consumed = match newline {
+            Some(index) => index + 1,
+            None if !eof => {
                 self.next_index = src.len();
                 return Ok(None);
             }
+            // Leave a trailing CR in the buffer at EOF.
+            None => line.len(),
         };
 
-        // Reject overly long lines before splitting/advancing buffers.
-        let max = self.max_length;
-        if max != usize::MAX {
-            let max_cr = max.saturating_add(1);
-
-            if len > max && !(len == max_cr && src.get(len - 1) == Some(&b'\r')) {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "max line length exceeded",
-                ));
-            }
-        }
-
         self.next_index = 0;
-
-        // split up to new line char
-        let mut buf = src.split_to(len);
-        debug_assert_eq!(len, buf.len());
-
-        // remove new line char from source
-        src.advance(1);
-
-        match buf.last() {
-            // remove carriage returns at the end of buf
-            Some(b'\r') => buf.truncate(len - 1),
-
-            // line is empty
-            None => return Ok(Some(String::new())),
-
-            _ => {}
+        if consumed == 0 {
+            return Ok(None);
         }
 
-        try_into_utf8(buf.freeze())
+        let line = src.split_to(line.len()).freeze();
+        src.advance(consumed - line.len());
+
+        String::from_utf8(line.to_vec())
+            .map(Some)
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))
     }
-
-    fn decode_eof(&mut self, src: &mut BytesMut) -> Result<Option<Self::Item>, Self::Error> {
-        match self.decode(src)? {
-            Some(frame) => Ok(Some(frame)),
-            None if src.is_empty() => Ok(None),
-            None => {
-                self.next_index = 0;
-
-                let buf = match src.last() {
-                    // if last line ends in a CR then take everything up to it
-                    Some(b'\r') => src.split_to(src.len() - 1),
-
-                    // take all bytes from source
-                    _ => src.split(),
-                };
-
-                if buf.is_empty() {
-                    return Ok(None);
-                }
-
-                try_into_utf8(buf.freeze())
-            }
-        }
-    }
-}
-
-// Attempts to convert bytes into a `String`.
-fn try_into_utf8(buf: Bytes) -> io::Result<Option<String>> {
-    String::from_utf8(buf.to_vec())
-        .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))
-        .map(Some)
 }
 
 #[cfg(test)]
