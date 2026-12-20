@@ -115,15 +115,11 @@ impl<T, U> Framed<T, U> {
         self.write_buf.len() < HW
     }
 
-    /// Consume the `Frame`, returning `Frame` with different codec.
+    /// Replaces the codec.
+    ///
+    /// The new codec can decode buffered input before the next read.
     pub fn replace_codec<U2>(self, codec: U2) -> Framed<T, U2> {
-        Framed {
-            codec,
-            io: self.io,
-            flags: self.flags,
-            read_buf: self.read_buf,
-            write_buf: self.write_buf,
-        }
+        self.map_codec(|_| codec)
     }
 
     /// Consume the `Frame`, returning `Frame` with different io.
@@ -140,11 +136,21 @@ impl<T, U> Framed<T, U> {
         }
     }
 
-    /// Consume the `Frame`, returning `Frame` with different codec.
+    /// Transforms the codec.
+    ///
+    /// The new codec can decode buffered input before the next read.
     pub fn into_map_codec<F, U2>(self, f: F) -> Framed<T, U2>
     where
         F: Fn(U) -> U2,
     {
+        self.map_codec(f)
+    }
+
+    fn map_codec<U2>(mut self, f: impl FnOnce(U) -> U2) -> Framed<T, U2> {
+        if !self.read_buf.is_empty() {
+            self.flags.insert(Flags::READABLE);
+        }
+
         Framed {
             io: self.io,
             codec: f(self.codec),

@@ -202,6 +202,32 @@ fn pending_read_resumes_when_more_data_arrives() {
 }
 
 #[test]
+fn new_codec_can_consume_a_previous_partial_frame() {
+    use tokio_test::io::Mock;
+
+    fn check(change: fn(Framed<Mock, LinesCodec>) -> Framed<Mock, BytesCodec>) {
+        let (io, _handle) = tokio_test::io::Builder::new()
+            .read(b"ok")
+            .build_with_handle();
+        let mut framed = Framed::new(io, LinesCodec::new());
+        let mut task = task::spawn(());
+
+        task.enter(|cx, _| assert_pending!(Pin::new(&mut framed).poll_next(cx)));
+        assert!(!framed.is_read_buf_empty());
+
+        let mut framed = change(framed);
+
+        task.enter(|cx, _| {
+            let item = assert_ready!(Pin::new(&mut framed).poll_next(cx));
+            assert_eq!(item.unwrap().unwrap(), "ok");
+        });
+    }
+
+    check(|framed| framed.into_map_codec(|_| BytesCodec));
+    check(|framed| framed.replace_codec(BytesCodec));
+}
+
+#[test]
 fn read_buffer_grows_for_large_frames() {
     let line = "a".repeat(16 * 1024);
     let mut input = line.clone();
