@@ -1,4 +1,4 @@
-use std::io;
+use std::{cmp, io};
 
 use bytes::{Buf, BufMut, BytesMut};
 use memchr::memchr;
@@ -46,6 +46,7 @@ impl LinesCodec {
     /// Creates a new `LinesCodec` with a maximum length for decoded lines, in bytes.
     ///
     /// The limit excludes the LF or CRLF delimiter. It does not apply to encoding.
+    /// The decoder searches at most `max_length` bytes plus two bytes for the delimiter.
     ///
     /// Using a length limit is recommended when working with untrusted input to avoid unbounded
     /// buffering.
@@ -98,16 +99,19 @@ impl Decoder for LinesCodec {
 
 impl LinesCodec {
     fn decode_line<const EOF: bool>(&mut self, src: &mut BytesMut) -> io::Result<Option<String>> {
+        // A line at the limit can still end with CRLF.
+        let end = cmp::min(src.len(), self.max_length.saturating_add(2));
+
         // Framed appends bytes after an incomplete decode. Rescan if the buffer did not
         // grow. We cannot distinguish a longer replacement from appended bytes.
-        let start = if self.next_index < src.len() {
+        let start = if self.next_index < end {
             self.next_index
         } else {
             0
         };
 
-        let newline = memchr(b'\n', &src[start..]).map(|n| start + n);
-        let bytes = &src[..newline.unwrap_or(src.len())];
+        let newline = memchr(b'\n', &src[start..end]).map(|n| start + n);
+        let bytes = &src[..newline.unwrap_or(end)];
 
         // A trailing CR can be the first byte of a CRLF split across reads.
         let line = bytes.strip_suffix(b"\r").unwrap_or(bytes);
@@ -315,6 +319,29 @@ mod tests {
 
         assert_eq!(codec.decode(&mut buf).unwrap().as_deref(), Some("test"));
         assert_eq!(codec.decode(&mut buf).unwrap().as_deref(), Some("next"));
+    }
+
+    #[test]
+    fn lines_search_limit_saturates() {
+        for limit in [usize::MAX - 1, usize::MAX] {
+            let mut codec = LinesCodec::new_with_max_length(limit);
+            let mut buf = BytesMut::from("test\r\n");
+
+            assert_eq!(codec.decode(&mut buf).unwrap().as_deref(), Some("test"));
+            assert!(buf.is_empty());
+        }
+    }
+
+    #[test]
+    fn lines_reject_overlong_input_at_eof_without_consuming_it() {
+        for input in ["abcde\r\nnext\n", "abcdefg"] {
+            let mut codec = LinesCodec::new_with_max_length(4);
+            let mut buf = BytesMut::from(input);
+
+            let err = codec.decode_eof(&mut buf).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+            assert_eq!(buf, input);
+        }
     }
 
     #[test]

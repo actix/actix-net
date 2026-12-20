@@ -48,4 +48,5 @@ missing_docs = { level = "warn", priority = -1 }
 
 [workspace.lints.clippy]
 uninlined_format_args = "warn"
+disallowed_methods = "deny"
 disallowed_names = "warn"

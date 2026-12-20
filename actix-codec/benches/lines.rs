@@ -113,6 +113,18 @@ where
 }
 
 fn bench_lines_codec(c: &mut Criterion) {
+    c.bench_function("lines decode overlong/actix", |b| {
+        // Reuse the input because Actix leaves overlong lines in the buffer.
+        let mut buf = BytesMut::new();
+        buf.resize(64 * 1024, b'a');
+        buf.extend_from_slice(b"\n");
+
+        b.iter(|| {
+            let mut codec = LinesCodec::new_with_max_length(128);
+            codec.decode(black_box(&mut buf)).unwrap_err()
+        });
+    });
+
     bench_decode(c, "actix", LinesCodec::new, LinesCodec::new_with_max_length);
     bench_decode(
         c,
