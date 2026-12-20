@@ -17,14 +17,14 @@
 
 Codec utilities for working with framed protocols.
 
-[`Framed`] combines an I/O object with a codec. With an [`AsyncRead`] source and a [`Decoder`],
-it provides a [`Stream`] of frames. With an [`AsyncWrite`] destination and an [`Encoder`], it
-provides a [`Sink`] for outgoing frames. One transport can support both directions.
+[`Framed`] combines an I/O object with a codec. Pair an [`AsyncRead`] source with a [`Decoder`]
+to get a [`Stream`] of frames. Pair an [`AsyncWrite`] destination with an [`Encoder`] to get a
+[`Sink`] for outgoing frames. One transport can support both directions.
 
 ## Send and receive lines
 
 [`LinesCodec`] adds a newline to each outgoing string and removes the delimiter from each
-incoming line. [`Framed::write`] queues the encoded bytes. The sender must flush the queue
+incoming line. [`Framed::write()`] queues the encoded bytes. The sender must flush the queue
 before waiting for a reply.
 
 ```rust
@@ -50,7 +50,7 @@ assert_eq!(reply.unwrap()?, "pong");
 
 ## Use separate read and write halves
 
-Splitting the I/O object allows a different codec in each direction. The read half needs only a
+Split the I/O object to use a different codec in each direction. The read half needs only a
 decoder and the write half needs only an encoder. Here the reader accepts a line and the writer
 sends a single byte with [`BytesCodec`].
 
@@ -80,8 +80,8 @@ assert_eq!(reply, [0x06]);
 
 ## Limit incoming line length
 
-For untrusted input, [`LinesCodec::new_with_max_length`] limits the number of bytes in each
-line. The limit excludes the LF or CRLF delimiter and applies only to decoding.
+For untrusted input, use [`LinesCodec::new_with_max_length()`] to bound the number of bytes in
+each line. The limit excludes the LF or CRLF delimiter and applies only to decoding.
 
 ```rust
 use std::io::ErrorKind;
@@ -108,9 +108,9 @@ assert_eq!(err.kind(), ErrorKind::InvalidData);
 [`Decoder`]: https://docs.rs/actix-codec/latest/actix_codec/trait.Decoder.html
 [`Encoder`]: https://docs.rs/actix-codec/latest/actix_codec/trait.Encoder.html
 [`Framed`]: https://docs.rs/actix-codec/latest/actix_codec/struct.Framed.html
-[`Framed::write`]: https://docs.rs/actix-codec/latest/actix_codec/struct.Framed.html#method.write
+[`Framed::write()`]: https://docs.rs/actix-codec/latest/actix_codec/struct.Framed.html#method.write
 [`LinesCodec`]: https://docs.rs/actix-codec/latest/actix_codec/struct.LinesCodec.html
-[`LinesCodec::new_with_max_length`]: https://docs.rs/actix-codec/latest/actix_codec/struct.LinesCodec.html#method.new_with_max_length
+[`LinesCodec::new_with_max_length()`]: https://docs.rs/actix-codec/latest/actix_codec/struct.LinesCodec.html#method.new_with_max_length
 
 ## Sponsors
 
