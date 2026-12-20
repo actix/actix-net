@@ -15,6 +15,9 @@ use super::{Decoder, Encoder};
 /// existing bytes unchanged. The decoder resumes its search at the previous buffer length.
 /// Replacing the buffer can cause it to skip a delimiter.
 ///
+/// If a line exceeds the length limit, the decoder leaves the buffer unchanged. After you
+/// discard the overlong line, the next decode starts at the beginning of the buffer.
+///
 /// Copying or cloning the codec also copies the search position. Start a new stream with a
 /// fresh codec. Use `LinesCodec::new_with_max_length(codec.max_length())` to keep the same limit.
 ///
@@ -116,6 +119,8 @@ impl LinesCodec {
         // A trailing CR can be the first byte of a CRLF split across reads.
         let line = bytes.strip_suffix(b"\r").unwrap_or(bytes);
         if line.len() > self.max_length {
+            self.next_index = 0;
+
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "max line length exceeded",
@@ -276,6 +281,24 @@ mod tests {
             assert_eq!(err.kind(), io::ErrorKind::InvalidData);
             assert_eq!(buf, format!("{prefix}{suffix}"));
         }
+    }
+
+    #[test]
+    fn lines_decoder_resets_search_after_length_error() {
+        let mut codec = LinesCodec::new_with_max_length(4);
+        let mut buf = BytesMut::from("abc");
+
+        assert!(codec.decode(&mut buf).unwrap().is_none());
+
+        buf.extend_from_slice(b"defg");
+        let err = codec.decode(&mut buf).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+
+        buf.clear();
+        buf.extend_from_slice(b"a\nb\n");
+
+        assert_eq!(codec.decode(&mut buf).unwrap().as_deref(), Some("a"));
+        assert_eq!(codec.decode(&mut buf).unwrap().as_deref(), Some("b"));
     }
 
     #[test]
