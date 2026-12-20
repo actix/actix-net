@@ -7,7 +7,8 @@
 //! # Send and receive lines
 //!
 //! [`LinesCodec`] adds a newline to each outgoing string and removes the delimiter from each
-//! incoming line. [`Framed::write`] queues the encoded bytes. Flush them before you wait for a reply.
+//! incoming line. [`Framed::write`] queues the encoded bytes. The sender must flush the queue
+//! before waiting for a reply.
 //!
 //! ```
 //! use std::{future::poll_fn, pin::pin};

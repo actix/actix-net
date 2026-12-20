@@ -38,7 +38,7 @@ pin_project! {
     /// write half with an encoder alone. A bidirectional transport can send and receive different
     /// frame types.
     ///
-    /// [`Stream::poll_next()`] calls [`Self::next_item()`] to receive a frame. [`Sink::start_send()`]
+    /// [`Stream::poll_next()`] calls [`Self::next_item()`] to read a frame. [`Sink::start_send()`]
     /// calls [`Self::write()`] to queue a frame for [`Self::flush()`] or [`Self::close()`].
     ///
     /// The read buffer holds bytes until the decoder consumes them. The write buffer holds encoded
@@ -76,9 +76,8 @@ impl<T, U> Framed<T, U> {
         &self.codec
     }
 
-    /// Returns a mutable reference to the underlying codec.
-    /// If the decoder needs more input, changing it through this reference leaves the transport
-    /// waiting for more bytes.
+    /// Returns a mutable reference to the underlying codec. If the decoder needs more input,
+    /// changing it through this reference leaves the transport waiting for more bytes.
     ///
     /// To let a new codec process buffered input before the next read, use [`Self::replace_codec`].
     pub fn codec_mut(&mut self) -> &mut U {
@@ -135,8 +134,8 @@ impl<T, U> Framed<T, U> {
     /// Replaces the codec and preserves both buffers and the read state.
     ///
     /// The new codec can decode buffered input before the next read. Queued output keeps its
-    /// original encoding. Replacing the codec preserves EOF and cannot restart a stream that
-    /// ended with a decoder error.
+    /// original encoding. Replacing the codec preserves EOF and cannot restart a stream that ended
+    /// with a decoder error.
     pub fn replace_codec<U2>(self, codec: U2) -> Framed<T, U2> {
         self.map_codec(|_| codec)
     }
@@ -289,10 +288,10 @@ impl<T, U> Framed<T, U> {
     /// Writes all queued bytes, then calls [`AsyncWrite::poll_flush()`] on the underlying writer.
     ///
     /// The type parameter `I` selects the error type of [`Encoder<I>`](Encoder). For example,
-    /// `flush::<&str>` with [`LinesCodec`](crate::LinesCodec) also flushes any queued `String` data.
+    /// `flush::<&str>` with [`LinesCodec`](crate::LinesCodec) also flushes queued `String` data.
     ///
-    /// If a write returns [`Poll::Pending`] or an error, the buffer retains the unsent bytes.
-    /// A zero-byte write with data still queued returns an [`io::ErrorKind::WriteZero`] error.
+    /// If a write returns [`Poll::Pending`] or an error, the buffer retains the unsent bytes. A
+    /// zero-byte write with data still queued returns an [`io::ErrorKind::WriteZero`] error.
     pub fn flush<I>(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), U::Error>>
     where
         T: AsyncWrite,
@@ -404,10 +403,10 @@ impl<T, U> Framed<T, U> {
     /// bytes. Encoded output stays queued. Parts from [`Self::into_parts`] preserve whether the
     /// reader reached EOF or the decoder returned a terminal error.
     ///
-    /// After a terminal decoder error, [`Self::next_item()`] returns `Poll::Ready(None)` even
-    /// if the read buffer still contains bytes.
+    /// After a terminal decoder error, [`Self::next_item()`] returns `Poll::Ready(None)` even if
+    /// the read buffer still contains bytes.
     ///
-    /// The I/O object and codec determine which of [`Stream`] and [`Sink`] the transport implements.
+    /// The I/O object and codec determine support for [`Stream`] and [`Sink`].
     pub fn from_parts(mut parts: FramedParts<T, U>) -> Framed<T, U> {
         if !parts.read_buf.is_empty() {
             parts.flags.insert(Flags::READABLE);
@@ -436,9 +435,9 @@ impl<T, U> Framed<T, U> {
     }
 }
 
-/// The components and read state of a [`Framed`] transport.
-/// [`Self::new()`] and [`Self::with_read_buf()`] start with fresh read state. Parts from an
-/// existing transport retain its EOF and terminal decoder error flags.
+/// The components and read state of a [`Framed`] transport. [`Self::new()`] and
+/// [`Self::with_read_buf()`] start with fresh read state. Parts from an existing transport retain
+/// its EOF and terminal decoder error flags.
 ///
 /// Use [`Framed::into_parts`] to access both buffers and [`Framed::from_parts`] to rebuild the
 /// transport. Keep the codec's decoder state consistent with the contents of [`Self::read_buf`].

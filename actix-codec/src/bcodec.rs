@@ -10,7 +10,7 @@ use super::{Decoder, Encoder};
 /// all bytes currently in the read buffer as one [`BytesMut`] chunk, or returns `Ok(None)` if the
 /// buffer is empty.
 ///
-/// Chunks do not preserve message boundaries. A single write can span several chunks, and one
+/// Chunks do not preserve message boundaries. A single write can span several chunks, and a single
 /// chunk can contain data from several writes.
 #[derive(Debug, Copy, Clone)]
 pub struct BytesCodec;
