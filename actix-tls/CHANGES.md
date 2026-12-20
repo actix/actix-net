@@ -7,6 +7,7 @@
 - Fix `ConnectInfo::set_port` to override explicit request ports and URI scheme defaults.
 - Resolve bracketed IPv6 literals directly without calling a custom DNS resolver.
 - Fix connections to bracketed IPv6 addresses in the Rustls 0.23 connector.
+- Fix a panic in `native_roots_cert_store()` when Rustls 0.20 or 0.21 cannot parse a root certificate. The function now returns an `InvalidData` error.
 - Minimum supported Rust version (MSRV) is now 1.89.
 
 ## 3.6.1
