@@ -28,6 +28,7 @@ tokio = { version = "1.44.2", features = ["rt", "io-util", "parking_lot", "sync"
 
 [dev-dependencies]
 tokio = { version = "1.44.2", features = ["rt-multi-thread"] }
+tokio-util = { version = "0.7", features = ["time"] }
 
 [lints]
 workspace = true

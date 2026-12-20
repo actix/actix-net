@@ -39,6 +39,7 @@ dependencies = [
  "actix-macros",
  "futures-core",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]

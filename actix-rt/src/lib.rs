@@ -86,7 +86,7 @@ pub mod net {
         future::Future,
         io,
         pin::pin,
-        task::{Context, Poll},
+        task::{ready, Context, Poll},
     };
 
     use tokio::io::{AsyncRead, AsyncWrite, BufReader, Interest};
@@ -113,8 +113,15 @@ pub mod net {
 
     impl ActixStream for TcpStream {
         fn poll_read_ready(&self, cx: &mut Context<'_>) -> Poll<io::Result<Ready>> {
-            let ready = self.ready(Interest::READABLE);
-            pin!(ready).poll(cx)
+            loop {
+                // Register the waker on the stream. Dropping a pending ready() future removes it.
+                ready!(TcpStream::poll_read_ready(self, cx))?;
+
+                // Get the full flags, including READ_CLOSED. Another reader may have cleared them.
+                if let Poll::Ready(result) = pin!(self.ready(Interest::READABLE)).poll(cx) {
+                    return Poll::Ready(result);
+                }
+            }
         }
 
         fn poll_write_ready(&self, cx: &mut Context<'_>) -> Poll<io::Result<Ready>> {
