@@ -86,13 +86,14 @@
 //! assert_eq!(err.kind(), ErrorKind::InvalidData);
 //! # Ok::<_, std::io::Error>(())
 //! ```
-//!
-//! [`Sink`]: https://docs.rs/futures-sink/latest/futures_sink/trait.Sink.html
-//! [`Stream`]: https://docs.rs/futures-core/latest/futures_core/stream/trait.Stream.html
 
 #![doc(html_logo_url = "https://actix.rs/img/logo.png")]
 #![doc(html_favicon_url = "https://actix.rs/favicon.ico")]
 
+#[cfg(doc)]
+use futures_core::Stream;
+#[cfg(doc)]
+use futures_sink::Sink;
 pub use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 pub use tokio_util::{
     codec::{Decoder, Encoder},

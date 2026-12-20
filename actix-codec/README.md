@@ -97,20 +97,19 @@ let err = codec.decode(&mut input).unwrap_err();
 assert_eq!(err.kind(), ErrorKind::InvalidData);
 ```
 
-[`Sink`]: https://docs.rs/futures-sink/latest/futures_sink/trait.Sink.html
-[`Stream`]: https://docs.rs/futures-core/latest/futures_core/stream/trait.Stream.html
-
 <!-- cargo-rdme end -->
 
-[`AsyncRead`]: https://docs.rs/actix-codec/latest/actix_codec/trait.AsyncRead.html
-[`AsyncWrite`]: https://docs.rs/actix-codec/latest/actix_codec/trait.AsyncWrite.html
-[`BytesCodec`]: https://docs.rs/actix-codec/latest/actix_codec/struct.BytesCodec.html
-[`Decoder`]: https://docs.rs/actix-codec/latest/actix_codec/trait.Decoder.html
-[`Encoder`]: https://docs.rs/actix-codec/latest/actix_codec/trait.Encoder.html
-[`Framed`]: https://docs.rs/actix-codec/latest/actix_codec/struct.Framed.html
-[`Framed::write()`]: https://docs.rs/actix-codec/latest/actix_codec/struct.Framed.html#method.write
-[`LinesCodec`]: https://docs.rs/actix-codec/latest/actix_codec/struct.LinesCodec.html
-[`LinesCodec::new_with_max_length()`]: https://docs.rs/actix-codec/latest/actix_codec/struct.LinesCodec.html#method.new_with_max_length
+[`AsyncRead`]: https://docs.rs/actix-codec/0.5/actix_codec/trait.AsyncRead.html
+[`AsyncWrite`]: https://docs.rs/actix-codec/0.5/actix_codec/trait.AsyncWrite.html
+[`BytesCodec`]: https://docs.rs/actix-codec/0.5/actix_codec/struct.BytesCodec.html
+[`Decoder`]: https://docs.rs/actix-codec/0.5/actix_codec/trait.Decoder.html
+[`Encoder`]: https://docs.rs/actix-codec/0.5/actix_codec/trait.Encoder.html
+[`Framed`]: https://docs.rs/actix-codec/0.5/actix_codec/struct.Framed.html
+[`Framed::write()`]: https://docs.rs/actix-codec/0.5/actix_codec/struct.Framed.html#method.write
+[`LinesCodec`]: https://docs.rs/actix-codec/0.5/actix_codec/struct.LinesCodec.html
+[`LinesCodec::new_with_max_length()`]: https://docs.rs/actix-codec/0.5/actix_codec/struct.LinesCodec.html#method.new_with_max_length
+[`Sink`]: https://docs.rs/futures-sink/0.3/futures_sink/trait.Sink.html
+[`Stream`]: https://docs.rs/futures-core/0.3/futures_core/stream/trait.Stream.html
 
 ## Sponsors
 
