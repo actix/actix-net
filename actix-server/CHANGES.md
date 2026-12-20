@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve non-socket files when `ServerBuilder::bind_uds()` fails to bind to an existing path.
+
 ## 2.10.2
 
 - Reduce server worker stack growth.

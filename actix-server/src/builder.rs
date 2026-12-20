@@ -356,7 +356,10 @@ impl ServerBuilder {
 
 #[cfg(unix)]
 impl ServerBuilder {
-    /// Adds new service to the server using a UDS (unix domain socket) address.
+    /// Adds a service to the server at a Unix domain socket path.
+    ///
+    /// Removes an existing socket at the path before binding. If the path names another type
+    /// of file, including a symbolic link, the bind fails and leaves the file in place.
     ///
     /// # Worker Count
     ///
@@ -368,12 +371,20 @@ impl ServerBuilder {
         N: AsRef<str>,
         U: AsRef<std::path::Path>,
     {
+        use std::{fs, os::unix::fs::FileTypeExt as _};
+
+        let addr = addr.as_ref();
+
         // The path must not exist when we try to bind.
-        // Try to remove it to avoid bind error.
-        if let Err(err) = std::fs::remove_file(addr.as_ref()) {
-            // NotFound is expected and not an issue. Anything else is.
-            if err.kind() != std::io::ErrorKind::NotFound {
-                return Err(err);
+        // Remove only an existing socket without following symbolic links.
+        if addr
+            .symlink_metadata()
+            .is_ok_and(|m| m.file_type().is_socket())
+        {
+            // Ignore NotFound because the socket may disappear after the metadata check.
+            match fs::remove_file(addr) {
+                Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err),
+                _ => {}
             }
         }
 

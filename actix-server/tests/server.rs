@@ -77,6 +77,52 @@ fn test_bind() {
     h.join().unwrap().unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn bind_uds_preserves_regular_file() {
+    use std::fs;
+
+    let dir = std::env::temp_dir().join(format!("actix-uds-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("app.conf");
+    fs::write(&path, b"important = true\n").unwrap();
+
+    let result =
+        Server::build().bind_uds("test", &path, || fn_service(|_| async { Ok::<_, ()>(()) }));
+
+    let contents = fs::read(&path);
+    fs::remove_dir_all(dir).unwrap();
+
+    assert!(result.is_err(), "bind_uds replaced a regular file");
+    assert_eq!(contents.unwrap(), b"important = true\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn bind_uds_replaces_socket_but_preserves_symlink() {
+    use std::{fs, os::unix::fs::symlink};
+
+    let dir = std::env::temp_dir().join(format!("actix-uds-link-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let socket = dir.join("socket");
+    let link = dir.join("link");
+    let bind = |path: &std::path::Path| {
+        Server::build().bind_uds("test", path, || fn_service(|_| async { Ok::<_, ()>(()) }))
+    };
+
+    drop(bind(&socket).unwrap());
+    symlink(&socket, &link).unwrap();
+
+    let result = bind(&link);
+    let target = fs::read_link(&link);
+    let rebound = bind(&socket);
+    fs::remove_dir_all(dir).unwrap();
+
+    assert!(result.is_err());
+    assert_eq!(target.unwrap(), socket);
+    rebound.unwrap();
+}
+
 #[test]
 fn test_listen() {
     let (lst, addr) = TestServer::unused_listener();
