@@ -17,6 +17,7 @@ const LW: usize = 1024;
 /// High-water mark
 const HW: usize = 8 * 1024;
 
+#[inline]
 fn reserve_buffer(buf: &mut BytesMut) {
     let remaining = buf.capacity() - buf.len();
 
