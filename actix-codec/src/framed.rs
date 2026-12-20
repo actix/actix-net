@@ -333,19 +333,21 @@ impl<T, U> Framed<T, U> {
     /// As with [`Self::flush()`], `I` selects the error type of [`Encoder<I>`](Encoder).
     ///
     /// Shutdown starts only after the flush succeeds. Poll again if either step returns
-    /// [`Poll::Pending`]. Once shutdown starts, subsequent polls resume it without flushing again.
-    /// If new bytes are queued after shutdown starts, this method returns
-    /// [`io::ErrorKind::BrokenPipe`] and leaves those bytes in the write buffer.
+    /// [`Poll::Pending`]. Subsequent polls resume shutdown without flushing again unless new bytes
+    /// are queued. In that case, this method tries to flush them and propagates any writer error.
     pub fn close<I>(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), U::Error>>
     where
         T: AsyncWrite,
         U: Encoder<I>,
     {
+        if !self.is_write_buf_empty() {
+            // The flush can remain pending after the last write empties the buffer.
+            self.as_mut().project().flags.remove(Flags::SHUTTING_DOWN);
+        }
+
         if !self.flags.contains(Flags::SHUTTING_DOWN) {
             ready!(self.as_mut().flush(cx))?;
             self.as_mut().project().flags.insert(Flags::SHUTTING_DOWN);
-        } else if !self.is_write_buf_empty() {
-            return Poll::Ready(Err(io::Error::from(io::ErrorKind::BrokenPipe).into()));
         }
 
         self.io_pin().poll_shutdown(cx).map_err(Into::into)

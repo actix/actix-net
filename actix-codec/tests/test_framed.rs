@@ -615,8 +615,34 @@ fn close_resumes_pending_shutdown_without_flushing_again() {
 }
 
 #[test]
-fn close_rejects_output_queued_during_shutdown() {
-    let io = ScriptedWriter::new().flush_ok().shutdown_pending();
+fn close_flushes_output_queued_during_shutdown() {
+    let io = ScriptedWriter::new()
+        .flush_ok()
+        .shutdown_pending()
+        .write(4)
+        .flush_pending()
+        .flush_ok()
+        .shutdown_ok();
+    let framed = Framed::new(io, BytesCodec);
+
+    task::spawn(framed).enter(|cx, mut framed| {
+        assert_pending!(framed.as_mut().poll_close(cx));
+        framed.as_mut().write(Bytes::from_static(b"late")).unwrap();
+
+        assert_pending!(framed.as_mut().poll_close(cx));
+        assert_eq!(framed.io_ref().written, b"late");
+        assert!(framed.is_write_buf_empty());
+
+        assert_ready!(framed.as_mut().poll_close(cx)).unwrap();
+    });
+}
+
+#[test]
+fn close_propagates_write_errors_during_shutdown() {
+    let io = ScriptedWriter::new()
+        .flush_ok()
+        .shutdown_pending()
+        .write_error(io::ErrorKind::ConnectionReset);
     let mut task = task::spawn(Framed::new(io, BytesCodec));
 
     task.enter(|cx, mut framed| {
@@ -624,7 +650,7 @@ fn close_rejects_output_queued_during_shutdown() {
         framed.as_mut().write(Bytes::from_static(b"late")).unwrap();
 
         let err = assert_ready!(framed.as_mut().poll_close(cx)).unwrap_err();
-        assert_eq!(err.kind(), io::ErrorKind::BrokenPipe);
+        assert_eq!(err.kind(), io::ErrorKind::ConnectionReset);
     });
 
     assert_eq!(task.into_inner().into_parts().write_buf, "late");

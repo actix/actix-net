@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Limited the newline search in `LinesCodec` to the configured maximum line length plus the CRLF delimiter.
-- Fixed `Framed::close()` to resume shutdown without another flush and return `BrokenPipe` for late writes.
+- Fixed `Framed::close()` to skip redundant flushes when resuming a pending shutdown.
 
 ## 0.5.5
 
