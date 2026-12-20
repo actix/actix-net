@@ -5,11 +5,9 @@ use std::{
     io,
     pin::Pin,
     sync::atomic::{AtomicUsize, Ordering},
-    task::{Context, Poll},
     thread,
 };
 
-use futures_core::ready;
 use tokio::sync::mpsc;
 
 use crate::system::{System, SystemCommand};
@@ -23,6 +21,7 @@ thread_local!(
 pub(crate) enum ArbiterCommand {
     Stop,
     Execute(Pin<Box<dyn Future<Output = ()> + Send>>),
+    ExecuteFn(Box<dyn FnOnce() + Send>),
 }
 
 impl fmt::Debug for ArbiterCommand {
@@ -30,6 +29,7 @@ impl fmt::Debug for ArbiterCommand {
         match self {
             ArbiterCommand::Stop => write!(f, "ArbiterCommand::Stop"),
             ArbiterCommand::Execute(_) => write!(f, "ArbiterCommand::Execute"),
+            ArbiterCommand::ExecuteFn(_) => write!(f, "ArbiterCommand::ExecuteFn"),
         }
     }
 }
@@ -61,6 +61,8 @@ impl ArbiterHandle {
 
     /// Send a function to the [Arbiter]'s thread and execute it.
     ///
+    /// The Arbiter runs the function before it processes a subsequent stop command.
+    ///
     /// Any result from the function is discarded. If you require a result, include a response
     /// channel in the function.
     ///
@@ -69,7 +71,7 @@ impl ArbiterHandle {
     where
         F: FnOnce() + Send + 'static,
     {
-        self.spawn(async { f() })
+        self.tx.send(ArbiterCommand::ExecuteFn(Box::new(f))).is_ok()
     }
 
     /// Returns true if the [Arbiter]'s command channel is still open.
@@ -176,7 +178,7 @@ impl Arbiter {
 
         HANDLE.with(|cell| *cell.borrow_mut() = Some(hnd.clone()));
 
-        crate::spawn(ArbiterRunner { rx });
+        crate::spawn(run_arbiter(rx));
 
         hnd
     }
@@ -230,6 +232,8 @@ impl Arbiter {
 
     /// Send a function to the Arbiter's thread and execute it.
     ///
+    /// The Arbiter runs the function before it processes a subsequent stop command.
+    ///
     /// Any result from the function is discarded. If you require a result, include a response
     /// channel in the function.
     ///
@@ -239,7 +243,7 @@ impl Arbiter {
     where
         F: FnOnce() + Send + 'static,
     {
-        self.spawn(async { f() })
+        self.tx.send(ArbiterCommand::ExecuteFn(Box::new(f))).is_ok()
     }
 
     /// Returns true if the Arbiter's command channel is still open.
@@ -258,30 +262,16 @@ impl Arbiter {
     }
 }
 
-/// A persistent future that processes [Arbiter] commands.
-struct ArbiterRunner {
-    rx: mpsc::UnboundedReceiver<ArbiterCommand>,
-}
-
-impl Future for ArbiterRunner {
-    type Output = ();
-
-    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        // process all items currently buffered in channel
-        loop {
-            match ready!(self.rx.poll_recv(cx)) {
-                // channel closed; no more messages can be received
-                None => return Poll::Ready(()),
-
-                // process arbiter command
-                Some(item) => match item {
-                    ArbiterCommand::Stop => {
-                        return Poll::Ready(());
-                    }
-                    ArbiterCommand::Execute(task_fut) => {
-                        tokio::task::spawn_local(task_fut);
-                    }
-                },
+async fn run_arbiter(mut rx: mpsc::UnboundedReceiver<ArbiterCommand>) {
+    while let Some(cmd) = rx.recv().await {
+        match cmd {
+            ArbiterCommand::Stop => break,
+            ArbiterCommand::Execute(fut) => {
+                tokio::task::spawn_local(fut);
+            }
+            ArbiterCommand::ExecuteFn(f) => {
+                // Keep panics inside the task and finish the call before processing Stop.
+                let _ = tokio::task::spawn_local(async move { f() }).await;
             }
         }
     }
@@ -407,7 +397,7 @@ impl ArbiterBuilder {
                 }
 
                 // run arbiter event processing loop
-                rt.block_on(ArbiterRunner { rx });
+                rt.block_on(run_arbiter(rx));
 
                 // deregister arbiter
                 let _ = System::current()
