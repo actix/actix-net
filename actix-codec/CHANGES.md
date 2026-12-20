@@ -2,15 +2,16 @@
 
 ## Unreleased
 
+## 0.5.5
+
 - Relaxed `Framed::into_map_io()` and `Framed::into_map_codec()` to accept `FnOnce` closures.
 - Removed the `AsyncWrite` requirement from `Framed::write()` so it can buffer frames without a writer.
-- Added a `Default` implementation for `BytesCodec`.
-- Added buffer lengths and read flags to `Framed` debug output without printing buffered data.
 - Fixed `Framed::from_parts()` to decode buffered frames before waiting for more input.
 - Fixed `Framed::close()` to write buffered data before shutting down the underlying stream.
 - Fixed `Framed::replace_codec()` and `Framed::into_map_codec()` to let the new codec decode buffered input without waiting for more data.
 - Fixed `Framed` to return a decoder error once and then end the stream.
 - Fixed `Framed::next_item()` calling `Decoder::decode_eof()` again after it returned `Ok(None)`.
+- Added a `Default` implementation for `BytesCodec`.
 - Minimum supported Rust version (MSRV) is now 1.89.
 
 ## 0.5.4
