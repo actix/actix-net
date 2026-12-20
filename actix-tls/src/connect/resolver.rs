@@ -2,7 +2,7 @@ use core::future::{ready, Ready};
 use std::{
     future::Future,
     io,
-    net::SocketAddr,
+    net::{IpAddr, SocketAddr},
     pin::Pin,
     rc::Rc,
     task::{Context, Poll},
@@ -88,6 +88,14 @@ impl ResolverService {
     }
 }
 
+fn parse_ip_literal(host: &str) -> Option<IpAddr> {
+    if let Some(ip) = host.strip_prefix('[') {
+        ip.strip_suffix(']')?.parse().ok().map(IpAddr::V6)
+    } else {
+        host.parse().ok()
+    }
+}
+
 impl<R: Host> Service<ConnectInfo<R>> for ResolverService {
     type Response = ConnectInfo<R>;
     type Error = ConnectError;
@@ -99,7 +107,7 @@ impl<R: Host> Service<ConnectInfo<R>> for ResolverService {
         if req.addr.is_resolved() {
             // socket address(es) already resolved; return existing connection request
             ResolverFut::Resolved(Some(req))
-        } else if let Ok(ip) = req.hostname().parse() {
+        } else if let Some(ip) = parse_ip_literal(req.hostname()) {
             // request hostname is valid ip address; add address to request and return
             let addr = SocketAddr::new(ip, req.port());
             let req = req.set_addr(Some(addr));
