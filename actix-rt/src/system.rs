@@ -58,7 +58,7 @@ impl System {
         let (stop_tx, stop_rx) = watch::channel(None);
         let (sys_tx, sys_rx) = mpsc::unbounded_channel();
 
-        let rt = runtime_factory().into();
+        let mut rt = runtime_factory().into();
         let sys_arbiter = rt.block_on(async { Arbiter::in_new_system() });
         let system = System::construct(sys_tx, sys_arbiter.clone());
 
@@ -70,6 +70,7 @@ impl System {
         // init background system arbiter
         let sys_ctrl = SystemController::new(sys_rx, stop_tx);
         rt.spawn(sys_ctrl);
+        rt.system = Some(system);
 
         SystemRunner { rt, stop_rx }
     }
@@ -87,9 +88,17 @@ impl System {
             id: SYSTEM_COUNT.fetch_add(1, Ordering::SeqCst),
         };
 
+        Arbiter::replace_current(Some(sys.arbiter_handle.clone()));
         System::set_current(sys.clone());
 
         sys
+    }
+
+    pub(crate) fn enter(&self) -> SystemGuard {
+        SystemGuard {
+            system: CURRENT.replace(Some(self.clone())),
+            arbiter: Arbiter::replace_current(Some(self.arbiter_handle.clone())),
+        }
     }
 
     /// Get current running system.
@@ -154,6 +163,18 @@ impl System {
 
     pub(crate) fn tx(&self) -> &mpsc::UnboundedSender<SystemCommand> {
         &self.sys_tx
+    }
+}
+
+pub(crate) struct SystemGuard {
+    system: Option<System>,
+    arbiter: Option<ArbiterHandle>,
+}
+
+impl Drop for SystemGuard {
+    fn drop(&mut self) {
+        Arbiter::replace_current(self.arbiter.take());
+        CURRENT.replace(self.system.take());
     }
 }
 
@@ -256,6 +277,9 @@ impl SystemRunner {
     }
 
     /// Runs the provided future, blocking the current thread until the future completes.
+    ///
+    /// While the future runs, [`System::current`] and [`Arbiter::current`] return this runner's
+    /// system and its initial arbiter. The previous handles are restored on return.
     #[track_caller]
     #[inline]
     pub fn block_on<F: Future>(&self, fut: F) -> F::Output {

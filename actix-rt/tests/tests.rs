@@ -100,6 +100,45 @@ fn await_for_timer() {
 }
 
 #[test]
+fn block_on_uses_own_system() {
+    let first = System::new();
+    let first_id = first.block_on(async { System::current().id() });
+
+    let second = System::new();
+    let second_id = second.block_on(async { System::current().id() });
+    assert_ne!(first_id, second_id);
+
+    let arbiter = first.block_on(async {
+        assert_eq!(System::current().id(), first_id);
+        assert_eq!(System::try_current().unwrap().id(), first_id);
+        Arbiter::current()
+    });
+
+    drop(first);
+    assert!(!arbiter.alive());
+    assert!(Arbiter::current().alive());
+    assert_eq!(System::current().id(), second_id);
+}
+
+#[test]
+fn stop_targets_running_system() {
+    let first = System::new();
+    let second = System::new();
+
+    for (runner, code) in [(&first, 7), (&second, 9)] {
+        runner.block_on(async {
+            System::current().stop_with_code(code);
+            let exit_code = actix_rt::time::timeout(Duration::from_secs(1), runner.stop_future())
+                .await
+                .expect("system did not stop")
+                .unwrap();
+
+            assert_eq!(exit_code, code);
+        });
+    }
+}
+
+#[test]
 fn run_with_code() {
     let sys = System::new();
     System::current().stop_with_code(42);

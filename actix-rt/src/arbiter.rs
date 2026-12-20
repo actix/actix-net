@@ -176,8 +176,6 @@ impl Arbiter {
 
         let hnd = ArbiterHandle::new(tx);
 
-        HANDLE.with(|cell| *cell.borrow_mut() = Some(hnd.clone()));
-
         crate::spawn(run_arbiter(rx));
 
         hnd
@@ -206,6 +204,10 @@ impl Arbiter {
     /// Unlike [`current`](Self::current), this never panics.
     pub fn try_current() -> Option<ArbiterHandle> {
         HANDLE.with(|cell| cell.borrow().clone())
+    }
+
+    pub(crate) fn replace_current(handle: Option<ArbiterHandle>) -> Option<ArbiterHandle> {
+        HANDLE.replace(handle)
     }
 
     /// Stop Arbiter from continuing it's event loop.
