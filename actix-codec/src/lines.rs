@@ -1,14 +1,22 @@
 use std::io;
 
-use bytes::{Buf, BufMut, Bytes, BytesMut};
+use bytes::{Buf, BufMut, BytesMut};
 use memchr::memchr;
 
 use super::{Decoder, Encoder};
 
-/// Lines codec. Reads/writes line delimited strings.
+/// Decodes UTF-8 lines and encodes strings with a trailing LF (`\n`).
 ///
-/// Will split input up by LF or CRLF delimiters. Carriage return characters at the end of lines are
-/// not preserved.
+/// Decoding removes the LF (`\n`) or CRLF (`\r\n`) delimiter. At EOF, [`Decoder::decode_eof`]
+/// also returns a final unterminated line. It leaves a trailing `\r` in the buffer. If only
+/// `\r` remains, it returns `None`.
+///
+/// After [`Decoder::decode`] returns `Ok(None)`, append new bytes to the buffer and keep the
+/// existing bytes unchanged. The decoder resumes its search at the previous buffer length.
+/// Replacing the buffer can cause it to skip a delimiter.
+///
+/// Copying or cloning the codec also copies the search position. Start a new stream with a
+/// fresh codec. Use `LinesCodec::new_with_max_length(codec.max_length())` to keep the same limit.
 ///
 /// # Security
 ///
@@ -25,7 +33,7 @@ pub struct LinesCodec {
 }
 
 impl LinesCodec {
-    /// Creates a new `LinesCodec` with no maximum line length.
+    /// Creates a new `LinesCodec` with no limit on the length of decoded lines.
     ///
     /// Consider using [`LinesCodec::new_with_max_length`] when working with untrusted input.
     pub const fn new() -> Self {
@@ -35,10 +43,9 @@ impl LinesCodec {
         }
     }
 
-    /// Creates a new `LinesCodec` with a maximum line length, in bytes.
+    /// Creates a new `LinesCodec` with a maximum length for decoded lines, in bytes.
     ///
-    /// The limit applies to the bytes before the line delimiter (`\n`). If present, a trailing
-    /// carriage return (`\r`) in `\r\n` sequences is not counted towards the limit.
+    /// The limit excludes the LF or CRLF delimiter. It does not apply to encoding.
     ///
     /// Using a length limit is recommended when working with untrusted input to avoid unbounded
     /// buffering.
@@ -49,7 +56,9 @@ impl LinesCodec {
         }
     }
 
-    /// Returns the maximum permitted line length, in bytes.
+    /// Returns the maximum length of a decoded line in bytes, excluding the delimiter.
+    ///
+    /// This limit does not apply to encoding.
     pub const fn max_length(&self) -> usize {
         self.max_length
     }
@@ -79,106 +88,58 @@ impl Decoder for LinesCodec {
     type Error = io::Error;
 
     fn decode(&mut self, src: &mut BytesMut) -> Result<Option<Self::Item>, Self::Error> {
-        if src.is_empty() {
-            self.next_index = 0;
-            return Ok(None);
-        }
+        self.decode_line::<false>(src)
+    }
 
-        // Framed reads append to the same buffer after incomplete decodes. We do not currently
-        // expect callers to replace it, but fall back to a fresh scan if they do.
+    fn decode_eof(&mut self, src: &mut BytesMut) -> Result<Option<Self::Item>, Self::Error> {
+        self.decode_line::<true>(src)
+    }
+}
+
+impl LinesCodec {
+    fn decode_line<const EOF: bool>(&mut self, src: &mut BytesMut) -> io::Result<Option<String>> {
+        // Framed appends bytes after an incomplete decode. Rescan if the buffer did not
+        // grow. We cannot distinguish a longer replacement from appended bytes.
         let start = if self.next_index < src.len() {
             self.next_index
         } else {
             0
         };
 
-        let len = match memchr(b'\n', &src[start..]) {
-            Some(n) => start + n,
-            None => {
-                let max = self.max_length;
-                if max != usize::MAX {
-                    // No delimiter yet; if current buffered data already exceeds the maximum line
-                    // length, abort to avoid unbounded memory growth.
-                    let max_cr = max.saturating_add(1);
+        let newline = memchr(b'\n', &src[start..]).map(|n| start + n);
+        let bytes = &src[..newline.unwrap_or(src.len())];
 
-                    if src.len() > max && !(src.len() == max_cr && src.last() == Some(&b'\r')) {
-                        return Err(io::Error::new(
-                            io::ErrorKind::InvalidData,
-                            "max line length exceeded",
-                        ));
-                    }
-                }
+        // A trailing CR can be the first byte of a CRLF split across reads.
+        let line = bytes.strip_suffix(b"\r").unwrap_or(bytes);
+        if line.len() > self.max_length {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "max line length exceeded",
+            ));
+        }
 
+        let consumed = match newline {
+            Some(index) => index + 1,
+            None if !EOF => {
                 self.next_index = src.len();
                 return Ok(None);
             }
+            // Leave a trailing CR in the buffer at EOF.
+            None => line.len(),
         };
 
-        // Reject overly long lines before splitting/advancing buffers.
-        let max = self.max_length;
-        if max != usize::MAX {
-            let max_cr = max.saturating_add(1);
-
-            if len > max && !(len == max_cr && src.get(len - 1) == Some(&b'\r')) {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "max line length exceeded",
-                ));
-            }
-        }
-
         self.next_index = 0;
-
-        // split up to new line char
-        let mut buf = src.split_to(len);
-        debug_assert_eq!(len, buf.len());
-
-        // remove new line char from source
-        src.advance(1);
-
-        match buf.last() {
-            // remove carriage returns at the end of buf
-            Some(b'\r') => buf.truncate(len - 1),
-
-            // line is empty
-            None => return Ok(Some(String::new())),
-
-            _ => {}
+        if consumed == 0 {
+            return Ok(None);
         }
 
-        try_into_utf8(buf.freeze())
+        let line = line.to_vec();
+        src.advance(consumed);
+
+        String::from_utf8(line)
+            .map(Some)
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))
     }
-
-    fn decode_eof(&mut self, src: &mut BytesMut) -> Result<Option<Self::Item>, Self::Error> {
-        match self.decode(src)? {
-            Some(frame) => Ok(Some(frame)),
-            None if src.is_empty() => Ok(None),
-            None => {
-                self.next_index = 0;
-
-                let buf = match src.last() {
-                    // if last line ends in a CR then take everything up to it
-                    Some(b'\r') => src.split_to(src.len() - 1),
-
-                    // take all bytes from source
-                    _ => src.split(),
-                };
-
-                if buf.is_empty() {
-                    return Ok(None);
-                }
-
-                try_into_utf8(buf.freeze())
-            }
-        }
-    }
-}
-
-// Attempts to convert bytes into a `String`.
-fn try_into_utf8(buf: Bytes) -> io::Result<Option<String>> {
-    String::from_utf8(buf.to_vec())
-        .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))
-        .map(Some)
 }
 
 #[cfg(test)]
@@ -300,14 +261,17 @@ mod tests {
 
     #[test]
     fn lines_decoder_errors_on_overlong_partial_line() {
-        let mut codec = LinesCodec::new_with_max_length(4);
-        let mut buf = BytesMut::from(&b"aa"[..]);
+        for (prefix, suffix) in [("aa", "aaa"), ("test\r", "x"), ("test\r", "\r\n")] {
+            let mut codec = LinesCodec::new_with_max_length(4);
+            let mut buf = BytesMut::from(prefix);
 
-        assert!(codec.decode(&mut buf).unwrap().is_none());
+            assert!(codec.decode(&mut buf).unwrap().is_none());
 
-        buf.put_slice(b"aaa");
-        let err = codec.decode(&mut buf).unwrap_err();
-        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+            buf.extend_from_slice(suffix.as_bytes());
+            let err = codec.decode(&mut buf).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+            assert_eq!(buf, format!("{prefix}{suffix}"));
+        }
     }
 
     #[test]
@@ -371,11 +335,10 @@ mod tests {
     fn lines_zero_limit_accepts_only_empty_lines() {
         for input in ["\n", "\r\n"] {
             let mut codec = LinesCodec::new_with_max_length(0);
+            let mut buf = BytesMut::from(input);
 
-            assert_eq!(
-                codec.decode(&mut BytesMut::from(input)).unwrap().as_deref(),
-                Some("")
-            );
+            assert_eq!(codec.decode(&mut buf).unwrap().as_deref(), Some(""));
+            assert!(buf.is_empty());
         }
 
         for input in ["a", "a\n", "a\r\n"] {
@@ -390,29 +353,39 @@ mod tests {
 
     #[test]
     fn lines_decode_eof_returns_delimited_and_unterminated_frames() {
-        let mut codec = LinesCodec::new();
+        let mut codec = LinesCodec::new_with_max_length(5);
         let mut buf = BytesMut::from("first\nlast\r");
 
         assert_eq!(
             codec.decode_eof(&mut buf).unwrap().as_deref(),
             Some("first")
         );
+        assert!(codec.decode(&mut buf).unwrap().is_none());
         assert_eq!(codec.decode_eof(&mut buf).unwrap().as_deref(), Some("last"));
+        assert_eq!(buf, "\r");
         assert!(codec.decode_eof(&mut buf).unwrap().is_none());
+        assert_eq!(buf, "\r");
     }
 
     #[test]
     fn lines_reject_invalid_utf8_with_and_without_delimiter() {
-        for input in [&b"\xff\n"[..], &b"\xff"[..]] {
-            let mut codec = LinesCodec::new();
+        for (suffix, remaining) in [
+            ("\nnext\n", "next\n"),
+            ("\r\nnext\n", "next\n"),
+            ("", ""),
+            ("\r", "\r"),
+        ] {
+            let mut codec = LinesCodec::new_with_max_length(1);
+            let mut buf = BytesMut::from(&b"\xff"[..]);
+
+            assert!(codec.decode(&mut buf).unwrap().is_none());
+            buf.extend_from_slice(suffix.as_bytes());
 
             assert_eq!(
-                codec
-                    .decode_eof(&mut BytesMut::from(input))
-                    .unwrap_err()
-                    .kind(),
+                codec.decode_eof(&mut buf).unwrap_err().kind(),
                 io::ErrorKind::InvalidData
             );
+            assert_eq!(buf, remaining);
         }
     }
 
