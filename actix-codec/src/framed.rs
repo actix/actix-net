@@ -27,13 +27,21 @@ bitflags! {
 }
 
 pin_project! {
-    /// A unified `Stream` and `Sink` interface to an underlying I/O object, using the `Encoder` and
-    /// `Decoder` traits to encode and decode frames.
+    /// A transport that buffers bytes and uses a codec to read or write frames.
     ///
-    /// Raw I/O objects work with byte sequences, but higher-level code usually wants to batch these
-    /// into meaningful chunks, called "frames". This method layers framing on top of an I/O object,
-    /// by using the `Encoder`/`Decoder` traits to handle encoding and decoding of message frames.
-    /// Note that the incoming and outgoing frame types may be distinct.
+    /// - `Framed<T, U>` implements [`Stream`] when `T` implements [`AsyncRead`] and `U` implements
+    ///   [`Decoder`]. Each item is a decoded frame or an error.
+    /// - It implements [`Sink<I>`](Sink) when `T` implements [`AsyncWrite`] and `U` implements
+    ///   [`Encoder<I>`](Encoder).
+    ///
+    /// These implementations are independent. You can pair a read half with a decoder alone or a
+    /// write half with an encoder alone. A bidirectional transport can send and receive different
+    /// frame types.
+    ///
+    /// The read buffer holds bytes until the decoder consumes them. The write buffer holds encoded
+    /// bytes until the transport writes them to the I/O object. At 8 KiB of queued output,
+    /// [`Sink::poll_ready`] starts a [flush](Self::flush) to apply backpressure. A single frame can
+    /// exceed this threshold. Use a codec that enforces a size limit if your protocol needs one.
     pub struct Framed<T, U> {
         #[pin]
         io: T,
@@ -47,10 +55,7 @@ pin_project! {
 impl<T, U> Framed<T, U> {
     /// Creates a framed transport from an I/O object and a codec.
     ///
-    /// The transport implements `Stream` when the I/O object implements `AsyncRead` and the codec
-    /// implements `Decoder`. It implements `Sink<I>` when the I/O object implements `AsyncWrite`
-    /// and the codec implements `Encoder<I>`. Read and write halves can therefore use separate
-    /// codecs.
+    /// Both buffers start empty. To supply buffered data, use [`Self::from_parts`].
     pub fn new(io: T, codec: U) -> Framed<T, U> {
         Framed {
             io,
@@ -69,61 +74,64 @@ impl<T, U> Framed<T, U> {
     }
 
     /// Returns a mutable reference to the underlying codec.
+    ///
+    /// To let a new codec process buffered input before the next read, use [`Self::replace_codec`].
     pub fn codec_mut(&mut self) -> &mut U {
         &mut self.codec
     }
 
-    /// Returns a reference to the underlying I/O stream wrapped by `Frame`.
+    /// Returns a reference to the underlying I/O object.
     ///
-    /// Note that care should be taken to not tamper with the underlying stream of data coming in as
-    /// it may corrupt the stream of frames otherwise being worked with.
+    /// Direct reads or writes bypass the buffers and can corrupt the sequence of frames.
     pub fn io_ref(&self) -> &T {
         &self.io
     }
 
-    /// Returns a mutable reference to the underlying I/O stream.
+    /// Returns a mutable reference to the underlying I/O object.
     ///
-    /// Note that care should be taken to not tamper with the underlying stream of data coming in as
-    /// it may corrupt the stream of frames otherwise being worked with.
+    /// Direct reads or writes bypass the buffers and can corrupt the sequence of frames.
     pub fn io_mut(&mut self) -> &mut T {
         &mut self.io
     }
 
-    /// Returns a `Pin` of a mutable reference to the underlying I/O stream.
+    /// Returns a pinned mutable reference to the underlying I/O object.
+    ///
+    /// Direct reads or writes bypass the buffers and can corrupt the sequence of frames.
     pub fn io_pin(self: Pin<&mut Self>) -> Pin<&mut T> {
         self.project().io
     }
 
-    /// Check if read buffer is empty.
+    /// Returns `true` if the read buffer is empty.
     pub fn is_read_buf_empty(&self) -> bool {
         self.read_buf.is_empty()
     }
 
-    /// Check if write buffer is empty.
+    /// Returns `true` if the write buffer is empty.
     pub fn is_write_buf_empty(&self) -> bool {
         self.write_buf.is_empty()
     }
 
-    /// Check if write buffer is full.
+    /// Returns `true` if the write buffer contains at least 8 KiB of encoded data.
     pub fn is_write_buf_full(&self) -> bool {
         self.write_buf.len() >= HW
     }
 
-    /// Check if framed is able to write more data.
+    /// Returns `true` if the write buffer contains less than 8 KiB of encoded data.
     ///
-    /// `Framed` object considers ready if there is free space in write buffer.
+    /// This checks only the buffer length. It does not poll the underlying writer.
     pub fn is_write_ready(&self) -> bool {
         self.write_buf.len() < HW
     }
 
-    /// Replaces the codec.
+    /// Replaces the codec and preserves both buffers and the read state.
     ///
-    /// The new codec can decode buffered input before the next read.
+    /// The new codec can decode buffered input before the next read. Queued output
+    /// keeps its original encoding. Replacing the codec does not clear a terminal decoder error.
     pub fn replace_codec<U2>(self, codec: U2) -> Framed<T, U2> {
         self.map_codec(|_| codec)
     }
 
-    /// Consume the `Frame`, returning `Frame` with different io.
+    /// Transforms the I/O object and preserves the codec, both buffers, and the read state.
     pub fn into_map_io<F, T2>(self, f: F) -> Framed<T2, U>
     where
         F: Fn(T) -> T2,
@@ -137,9 +145,9 @@ impl<T, U> Framed<T, U> {
         }
     }
 
-    /// Transforms the codec.
+    /// Transforms the codec and preserves both buffers and the read state.
     ///
-    /// The new codec can decode buffered input before the next read.
+    /// Buffered input and output follow the same rules as for [`Self::replace_codec`].
     pub fn into_map_codec<F, U2>(self, f: F) -> Framed<T, U2>
     where
         F: Fn(U) -> U2,
@@ -163,7 +171,10 @@ impl<T, U> Framed<T, U> {
 }
 
 impl<T, U> Framed<T, U> {
-    /// Serialize item and write to the inner buffer
+    /// Encodes an item and queues the bytes in the write buffer.
+    ///
+    /// This method performs no I/O and does not enforce the backpressure threshold. Call
+    /// [`Self::flush`] to send queued data, or [`Self::close`] to send it and shut down the writer.
     pub fn write<I>(mut self: Pin<&mut Self>, item: I) -> Result<(), <U as Encoder<I>>::Error>
     where
         T: AsyncWrite,
@@ -179,9 +190,17 @@ impl<T, U> Framed<T, U> {
         Ok(())
     }
 
-    /// Try to read underlying I/O stream and decode item.
+    /// Polls for the next frame, reading more bytes as needed.
     ///
-    /// After a decoder error, subsequent calls return `Poll::Ready(None)`.
+    /// Returns `Poll::Ready(Some(Ok(frame)))` for each frame. If the decoder needs more input and
+    /// the reader is pending, this method retains the buffered bytes and returns [`Poll::Pending`].
+    ///
+    /// At EOF, [`Decoder::decode_eof`] can yield final frames, one per poll. Once it returns
+    /// `Ok(None)`, this and subsequent polls return `Poll::Ready(None)` without calling it again.
+    ///
+    /// Both read and decoder errors yield `Poll::Ready(Some(Err(err)))`. After a read error, the
+    /// next poll can try another read. An error from [`Decoder::decode`] or [`Decoder::decode_eof`]
+    /// ends the stream. Subsequent polls return `Poll::Ready(None)`.
     pub fn next_item(
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -256,7 +275,10 @@ impl<T, U> Framed<T, U> {
         }
     }
 
-    /// Flush write buffer to underlying I/O stream.
+    /// Writes all queued bytes, then flushes the underlying writer.
+    ///
+    /// If a write is pending, the buffer retains the unsent bytes for the next poll. A write of
+    /// zero bytes with data still queued returns an [`io::ErrorKind::WriteZero`] error.
     pub fn flush<I>(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), U::Error>>
     where
         T: AsyncWrite,
@@ -289,7 +311,10 @@ impl<T, U> Framed<T, U> {
         Poll::Ready(Ok(()))
     }
 
-    /// Flush the write buffer and shut down the underlying I/O stream.
+    /// [Flushes](Self::flush) all queued output, then shuts down the underlying writer.
+    ///
+    /// Shutdown starts only after the flush succeeds. Poll again if either step returns
+    /// [`Poll::Pending`].
     pub fn close<I>(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), U::Error>>
     where
         T: AsyncWrite,
@@ -357,12 +382,13 @@ where
 }
 
 impl<T, U> Framed<T, U> {
-    /// This function returns a *single* object that is both `Stream` and `Sink`; grouping this into
-    /// a single object is often useful for layering things like gzip or TLS, which require both
-    /// read and write access to the underlying object.
+    /// Builds a [`Framed`] transport from its I/O object, codec, buffers, and read state.
     ///
-    /// These objects take a stream, a read buffer and a write buffer. These fields can be obtained
-    /// from an existing `Framed` with the `into_parts` method.
+    /// If the read buffer contains data, the transport tries to decode it before reading more
+    /// bytes. Encoded output stays queued. Parts from [`Self::into_parts`] preserve whether the
+    /// reader reached EOF or the decoder returned a terminal error.
+    ///
+    /// The I/O object and codec determine which of [`Stream`] and [`Sink`] the transport implements.
     pub fn from_parts(mut parts: FramedParts<T, U>) -> Framed<T, U> {
         if !parts.read_buf.is_empty() {
             parts.flags.insert(Flags::READABLE);
@@ -377,11 +403,9 @@ impl<T, U> Framed<T, U> {
         }
     }
 
-    /// Consumes the `Frame`, returning its underlying I/O stream, the buffer with unprocessed data,
-    /// and the codec.
+    /// Takes the transport apart without flushing queued output or discarding buffered input.
     ///
-    /// Note that care should be taken to not tamper with the underlying stream of data coming in as
-    /// it may corrupt the stream of frames otherwise being worked with.
+    /// Use [`Self::from_parts`] to resume with the saved read state.
     pub fn into_parts(self) -> FramedParts<T, U> {
         FramedParts {
             io: self.io,
@@ -393,29 +417,30 @@ impl<T, U> Framed<T, U> {
     }
 }
 
-/// `FramedParts` contains an export of the data of a Framed transport.
+/// The components and read state of a [`Framed`] transport.
 ///
-/// It can be used to construct a new `Framed` with a different codec. It contains all current
-/// buffers and the inner transport.
+/// Use [`Framed::into_parts`] to access both buffers and [`Framed::from_parts`] to rebuild the
+/// transport. Keep the codec's decoder state consistent with the contents of [`Self::read_buf`].
+/// To switch codec types, use [`Framed::replace_codec`] or [`Framed::into_map_codec`].
 #[derive(Debug)]
 pub struct FramedParts<T, U> {
-    /// The inner transport used to read bytes to and write bytes to.
+    /// The underlying I/O object.
     pub io: T,
 
-    /// The codec object.
+    /// The codec and its current state.
     pub codec: U,
 
-    /// The buffer with read but unprocessed data.
+    /// Input bytes that the decoder has not consumed.
     pub read_buf: BytesMut,
 
-    /// A buffer with unprocessed data which are not written yet.
+    /// Encoded bytes waiting to be written.
     pub write_buf: BytesMut,
 
     flags: Flags,
 }
 
 impl<T, U> FramedParts<T, U> {
-    /// Creates a new default `FramedParts`.
+    /// Creates parts with empty read and write buffers.
     pub fn new(io: T, codec: U) -> FramedParts<T, U> {
         FramedParts {
             io,
@@ -426,7 +451,7 @@ impl<T, U> FramedParts<T, U> {
         }
     }
 
-    /// Creates a new `FramedParts` with read buffer.
+    /// Creates parts with the supplied read buffer and an empty write buffer.
     pub fn with_read_buf(io: T, codec: U, read_buf: BytesMut) -> FramedParts<T, U> {
         FramedParts {
             io,
