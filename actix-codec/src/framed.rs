@@ -55,9 +55,6 @@ pin_project! {
     /// bytes until the transport writes them to the I/O object. At 8 KiB of queued output,
     /// [`Sink::poll_ready`] starts a [flush](Self::flush) to apply backpressure. A single frame can
     /// exceed this threshold. Use a codec that enforces a size limit if your protocol needs one.
-    ///
-    /// The debug output includes the I/O object, codec, buffer lengths, and read flags. It omits
-    /// the contents of the two frame buffers.
     pub struct Framed<T, U> {
         #[pin]
         io: T,
