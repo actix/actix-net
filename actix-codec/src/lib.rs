@@ -7,7 +7,7 @@
 //! # Send and receive lines
 //!
 //! [`LinesCodec`] adds a newline to each outgoing string and removes the delimiter from each
-//! incoming line. [`Framed::write`] queues the encoded bytes. The sender must flush the queue
+//! incoming line. [`Framed::write()`] queues the encoded bytes. The sender must flush the queue
 //! before waiting for a reply.
 //!
 //! ```
@@ -69,7 +69,7 @@
 //!
 //! # Limit incoming line length
 //!
-//! For untrusted input, use [`LinesCodec::new_with_max_length`] to bound the number of bytes in
+//! For untrusted input, use [`LinesCodec::new_with_max_length()`] to bound the number of bytes in
 //! each line. The limit excludes the LF or CRLF delimiter and applies only to decoding.
 //!
 //! ```
@@ -86,13 +86,14 @@
 //! assert_eq!(err.kind(), ErrorKind::InvalidData);
 //! # Ok::<_, std::io::Error>(())
 //! ```
-//!
-//! [`Sink`]: futures_sink::Sink
-//! [`Stream`]: futures_core::Stream
 
 #![doc(html_logo_url = "https://actix.rs/img/logo.png")]
 #![doc(html_favicon_url = "https://actix.rs/favicon.ico")]
 
+#[cfg(doc)]
+use futures_core::Stream;
+#[cfg(doc)]
+use futures_sink::Sink;
 pub use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 pub use tokio_util::{
     codec::{Decoder, Encoder},

@@ -54,8 +54,9 @@ pin_project! {
     ///
     /// The read buffer holds bytes until the decoder consumes them. The write buffer holds encoded
     /// bytes until the transport writes them to the I/O object. At 8 KiB of queued output,
-    /// [`Sink::poll_ready`] starts a [flush](Self::flush) to apply backpressure. A single frame can
-    /// exceed this threshold. Use a codec that enforces a size limit if your protocol needs one.
+    /// [`Sink::poll_ready()`] starts a [flush](Self::flush) to apply backpressure. A single frame
+    /// can exceed this threshold. Use a codec that enforces a size limit if your protocol
+    /// needs one.
     pub struct Framed<T, U> {
         #[pin]
         io: T,
@@ -70,8 +71,8 @@ impl<T, U> Framed<T, U> {
     /// Creates a framed transport from an I/O object and a codec.
     ///
     /// Both buffers start empty with 8 KiB of capacity each, even for a one-way transport.
-    /// Use [`Self::from_parts`] to supply buffered data or pass it the result of
-    /// [`FramedParts::new`] to allocate each buffer on first use.
+    /// Use [`Self::from_parts()`] to supply buffered data or pass it the result of
+    /// [`FramedParts::new()`] to allocate each buffer on first use.
     pub fn new(io: T, codec: U) -> Framed<T, U> {
         Framed {
             io,
@@ -92,7 +93,8 @@ impl<T, U> Framed<T, U> {
     /// Returns a mutable reference to the underlying codec. If the decoder needs more input,
     /// changing it through this reference leaves the transport waiting for more bytes.
     ///
-    /// To let a new codec process buffered input before the next read, use [`Self::replace_codec`].
+    /// To let a new codec process buffered input before the next read, use
+    /// [`Self::replace_codec()`].
     pub fn codec_mut(&mut self) -> &mut U {
         &mut self.codec
     }
@@ -170,7 +172,7 @@ impl<T, U> Framed<T, U> {
     /// Transforms the codec and preserves both buffers and the read state.
     ///
     /// The closure runs once and can move captured values into the new codec.
-    /// Buffered input and output follow the same rules as for [`Self::replace_codec`].
+    /// Buffered input and output follow the same rules as for [`Self::replace_codec()`].
     pub fn into_map_codec<F, U2>(mut self, f: F) -> Framed<T, U2>
     where
         F: FnOnce(U) -> U2,
@@ -194,7 +196,8 @@ impl<T, U> Framed<T, U> {
     ///
     /// This method returns the encoder's result without performing I/O or enforcing the
     /// backpressure threshold. It works even when `T` does not implement [`AsyncWrite`].
-    /// Sending the queued bytes with [`Self::flush`] or [`Self::close`] requires [`AsyncWrite`].
+    /// Sending the queued bytes with [`Self::flush()`] or [`Self::close()`] requires
+    /// [`AsyncWrite`].
     pub fn write<I>(mut self: Pin<&mut Self>, item: I) -> Result<(), <U as Encoder<I>>::Error>
     where
         U: Encoder<I>,
@@ -211,12 +214,12 @@ impl<T, U> Framed<T, U> {
     /// the reader is pending, this method returns [`Poll::Pending`]. The buffer retains unread
     /// bytes across pending reads and read errors.
     ///
-    /// At EOF, [`Decoder::decode_eof`] can yield final frames, one per poll. Once it returns
+    /// At EOF, [`Decoder::decode_eof()`] can yield final frames, one per poll. Once it returns
     /// `Ok(None)`, this and subsequent polls return `Poll::Ready(None)` without calling it again.
     ///
     /// Both read and decoder errors yield `Poll::Ready(Some(Err(err)))`. After a read error, the
-    /// next poll can try another read. An error from [`Decoder::decode`] or [`Decoder::decode_eof`]
-    /// ends the stream. Subsequent polls return `Poll::Ready(None)`.
+    /// next poll can try another read. An error from [`Decoder::decode()`] or
+    /// [`Decoder::decode_eof()`] ends the stream. Subsequent polls return `Poll::Ready(None)`.
     pub fn next_item(
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -402,7 +405,7 @@ impl<T, U> Framed<T, U> {
     /// Builds a [`Framed`] transport from its I/O object, codec, buffers, and read state.
     ///
     /// If the read buffer contains data, the transport tries to decode it before reading more
-    /// bytes. Encoded output stays queued. Parts from [`Self::into_parts`] preserve whether the
+    /// bytes. Encoded output stays queued. Parts from [`Self::into_parts()`] preserve whether the
     /// reader reached EOF or the decoder returned a terminal error.
     ///
     /// After a terminal decoder error, [`Self::next_item()`] returns `Poll::Ready(None)` even if
@@ -425,7 +428,7 @@ impl<T, U> Framed<T, U> {
 
     /// Takes the transport apart without flushing queued output or discarding buffered input.
     ///
-    /// Use [`Self::from_parts`] to resume with the saved read state.
+    /// Use [`Self::from_parts()`] to resume with the saved read state.
     pub fn into_parts(self) -> FramedParts<T, U> {
         FramedParts {
             io: self.io,
@@ -441,9 +444,9 @@ impl<T, U> Framed<T, U> {
 /// [`Self::with_read_buf()`] start with fresh read state. Parts from an existing transport retain
 /// its EOF and terminal decoder error flags.
 ///
-/// Use [`Framed::into_parts`] to access both buffers and [`Framed::from_parts`] to rebuild the
+/// Use [`Framed::into_parts()`] to access both buffers and [`Framed::from_parts()`] to rebuild the
 /// transport. Keep the codec's decoder state consistent with the contents of [`Self::read_buf`].
-/// To switch codec types, use [`Framed::replace_codec`] or [`Framed::into_map_codec`].
+/// To switch codec types, use [`Framed::replace_codec()`] or [`Framed::into_map_codec()`].
 #[derive(Debug)]
 pub struct FramedParts<T, U> {
     /// The underlying I/O object.

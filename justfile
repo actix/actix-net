@@ -22,6 +22,7 @@ fmt: update-readmes
 
 # Update READMEs from crate root documentation.
 update-readmes:
+    cd ./actix-codec && cargo rdme --force
     cd ./resolvconf && cargo rdme --force
     fd README.md --exec-batch prettier --write
 

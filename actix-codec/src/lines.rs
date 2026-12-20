@@ -7,11 +7,11 @@ use super::{Decoder, Encoder};
 
 /// Decodes UTF-8 lines and encodes strings with a trailing LF (`\n`).
 ///
-/// Decoding removes the LF (`\n`) or CRLF (`\r\n`) delimiter. At EOF, [`Decoder::decode_eof`]
+/// Decoding removes the LF (`\n`) or CRLF (`\r\n`) delimiter. At EOF, [`Decoder::decode_eof()`]
 /// also returns a final unterminated line. It leaves a trailing `\r` in the buffer. If only
 /// `\r` remains, it returns `None`.
 ///
-/// After [`Decoder::decode`] returns `Ok(None)`, append new bytes to the buffer and keep the
+/// After [`Decoder::decode()`] returns `Ok(None)`, append new bytes to the buffer and keep the
 /// existing bytes unchanged. The decoder resumes its search at the previous buffer length.
 /// Replacing the buffer can cause it to skip a delimiter.
 ///
@@ -21,7 +21,7 @@ use super::{Decoder, Encoder};
 /// # Security
 ///
 /// When used with untrusted input, it is recommended to set a maximum line length with
-/// [`LinesCodec::new_with_max_length`]. Without a length limit, the internal read buffer can grow
+/// [`LinesCodec::new_with_max_length()`]. Without a length limit, the internal read buffer can grow
 /// without bound if a peer sends an unbounded amount of data without a `\n`, potentially leading
 /// to memory exhaustion (DoS).
 #[derive(Debug, Copy, Clone)]
@@ -35,7 +35,7 @@ pub struct LinesCodec {
 impl LinesCodec {
     /// Creates a new `LinesCodec` with no limit on the length of decoded lines.
     ///
-    /// Consider using [`LinesCodec::new_with_max_length`] when working with untrusted input.
+    /// Consider using [`LinesCodec::new_with_max_length()`] when working with untrusted input.
     pub const fn new() -> Self {
         Self {
             max_length: usize::MAX,
