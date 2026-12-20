@@ -1,6 +1,6 @@
 use std::io;
 
-use bytes::{Buf, Bytes, BytesMut};
+use bytes::{Bytes, BytesMut};
 
 use super::{Decoder, Encoder};
 
@@ -12,7 +12,7 @@ use super::{Decoder, Encoder};
 ///
 /// Chunks do not preserve message boundaries. A single write can span several chunks, and a single
 /// chunk can contain data from several writes.
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug, Default, Copy, Clone)]
 pub struct BytesCodec;
 
 impl Encoder<Bytes> for BytesCodec {
@@ -20,7 +20,7 @@ impl Encoder<Bytes> for BytesCodec {
 
     #[inline]
     fn encode(&mut self, item: Bytes, dst: &mut BytesMut) -> Result<(), Self::Error> {
-        dst.extend_from_slice(item.chunk());
+        dst.extend_from_slice(&item);
         Ok(())
     }
 }
@@ -44,7 +44,7 @@ mod tests {
 
     #[test]
     fn bytes_codec_appends_and_decodes_all_bytes() {
-        let mut codec = BytesCodec;
+        let mut codec: BytesCodec = Default::default();
         let mut buf = BytesMut::from(&b"prefix"[..]);
 
         codec

@@ -137,13 +137,13 @@ impl<T, U> Framed<T, U> {
     /// original encoding. Replacing the codec preserves EOF and cannot restart a stream that ended
     /// with a decoder error.
     pub fn replace_codec<U2>(self, codec: U2) -> Framed<T, U2> {
-        self.map_codec(|_| codec)
+        self.into_map_codec(|_| codec)
     }
 
     /// Transforms the I/O object and preserves the codec, both buffers, and the read state.
     pub fn into_map_io<F, T2>(self, f: F) -> Framed<T2, U>
     where
-        F: Fn(T) -> T2,
+        F: FnOnce(T) -> T2,
     {
         Framed {
             io: f(self.io),
@@ -156,15 +156,12 @@ impl<T, U> Framed<T, U> {
 
     /// Transforms the codec and preserves both buffers and the read state.
     ///
+    /// The closure runs once and can move captured values into the new codec.
     /// Buffered input and output follow the same rules as for [`Self::replace_codec`].
-    pub fn into_map_codec<F, U2>(self, f: F) -> Framed<T, U2>
+    pub fn into_map_codec<F, U2>(mut self, f: F) -> Framed<T, U2>
     where
-        F: Fn(U) -> U2,
+        F: FnOnce(U) -> U2,
     {
-        self.map_codec(f)
-    }
-
-    fn map_codec<U2>(mut self, f: impl FnOnce(U) -> U2) -> Framed<T, U2> {
         if !self.read_buf.is_empty() {
             self.flags.insert(Flags::READABLE);
         }
@@ -182,11 +179,11 @@ impl<T, U> Framed<T, U> {
 impl<T, U> Framed<T, U> {
     /// Encodes an item and queues the bytes in the write buffer.
     ///
-    /// This method performs no I/O and does not enforce the backpressure threshold. Call
-    /// [`Self::flush`] to send queued data, or [`Self::close`] to send it and shut down the writer.
+    /// This method returns the encoder's result without performing I/O or enforcing the
+    /// backpressure threshold. It works even when `T` does not implement [`AsyncWrite`].
+    /// Sending the queued bytes with [`Self::flush`] or [`Self::close`] requires [`AsyncWrite`].
     pub fn write<I>(mut self: Pin<&mut Self>, item: I) -> Result<(), <U as Encoder<I>>::Error>
     where
-        T: AsyncWrite,
         U: Encoder<I>,
     {
         let this = self.as_mut().project();
@@ -195,8 +192,7 @@ impl<T, U> Framed<T, U> {
             this.write_buf.reserve(HW - remaining);
         }
 
-        this.codec.encode(item, this.write_buf)?;
-        Ok(())
+        this.codec.encode(item, this.write_buf)
     }
 
     /// Polls for the next frame, reading more bytes as needed.
@@ -358,7 +354,6 @@ impl<T, U, I> Sink<I> for Framed<T, U>
 where
     T: AsyncWrite,
     U: Encoder<I>,
-    U::Error: From<io::Error>,
 {
     type Error = U::Error;
 

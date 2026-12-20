@@ -53,6 +53,20 @@ fn parts_and_maps_preserve_buffers_and_transform_values() {
 }
 
 #[test]
+fn maps_can_move_captured_values() {
+    let io = Vec::from(b"output");
+    let codec = Box::new(LinesCodec::new_with_max_length(7));
+
+    let parts = Framed::new((), BytesCodec)
+        .into_map_io(|_| io)
+        .into_map_codec(|_| codec)
+        .into_parts();
+
+    assert_eq!(parts.io, b"output");
+    assert_eq!(parts.codec.max_length(), 7);
+}
+
+#[test]
 fn prefilled_frame_is_ready_without_another_read() {
     // Keep the reader open without sending more data.
     let (io, _handle) = tokio_test::io::Builder::new().build_with_handle();
@@ -514,6 +528,23 @@ impl Encoder<Bytes> for RejectEncoder {
     fn encode(&mut self, _: Bytes, _: &mut BytesMut) -> io::Result<()> {
         Err(io::ErrorKind::InvalidInput.into())
     }
+}
+
+#[test]
+fn write_buffers_bytes_and_returns_encoder_errors_without_a_writer() {
+    let mut framed = Framed::new((), BytesCodec);
+
+    Pin::new(&mut framed)
+        .write(Bytes::from_static(b"queued"))
+        .unwrap();
+
+    let mut framed = framed.replace_codec(RejectEncoder);
+    let err = Pin::new(&mut framed)
+        .write(Bytes::from_static(b"rejected"))
+        .unwrap_err();
+
+    assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+    assert_eq!(framed.into_parts().write_buf, "queued");
 }
 
 #[test]
