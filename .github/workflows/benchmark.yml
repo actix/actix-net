@@ -16,7 +16,7 @@ concurrency:
 jobs:
   benchmarks:
     name: Run benchmarks
-    runs-on: codspeed-macro-arm64-graviton-ubuntu-22-04
+    runs-on: codspeed-macro-x64-ryzen-9950x-ubuntu-24-04
     timeout-minutes: 10
     steps:
       - name: Checkout
