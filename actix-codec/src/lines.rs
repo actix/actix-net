@@ -226,12 +226,19 @@ mod tests {
     fn lines_encoder_no_overflow() {
         let mut codec = LinesCodec::default();
 
-        for input in ["1234567", "12345678", "123456789111213", "1234567891112131"] {
-            let mut buf = BytesMut::new();
-            codec.encode(input, &mut buf).unwrap();
+        macro_rules! assert_encodes_without_overflow {
+            ($input:literal) => {{
+                let mut buf = BytesMut::new();
+                codec.encode($input, &mut buf).unwrap();
 
-            assert_eq!(buf, format!("{input}\n").as_bytes());
+                assert_eq!(buf, concat!($input, "\n").as_bytes());
+            }};
         }
+
+        assert_encodes_without_overflow!("1234567");
+        assert_encodes_without_overflow!("12345678");
+        assert_encodes_without_overflow!("123456789111213");
+        assert_encodes_without_overflow!("1234567891112131");
     }
 
     #[test]
