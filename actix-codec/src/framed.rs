@@ -141,8 +141,6 @@ impl<T, U> Framed<T, U> {
     }
 
     /// Transforms the I/O object and preserves the codec, both buffers, and the read state.
-    ///
-    /// The closure runs once and can move captured values into the new I/O object.
     pub fn into_map_io<F, T2>(self, f: F) -> Framed<T2, U>
     where
         F: FnOnce(T) -> T2,
