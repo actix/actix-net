@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Fix `ActixStream::poll_read_ready` so it wakes the waiting task when a TCP stream becomes readable.
+- Fix `ArbiterBuilder::try_build()` to return an `InvalidInput` error instead of panicking when the thread name contains a NUL byte.
 
 ## 2.16.0
 

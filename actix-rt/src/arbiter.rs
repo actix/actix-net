@@ -341,13 +341,21 @@ impl ArbiterBuilder {
     /// Spawn a new Arbiter thread and start its event loop.
     ///
     /// # Panics
-    /// Panics if a [System] is not registered on the current thread.
+    /// Panics if a [System] is not registered on the current thread or if [`Self::try_build`]
+    /// returns an error.
     pub fn build(self) -> Arbiter {
         self.try_build()
             .unwrap_or_else(|err| panic!("Cannot create new Arbiter: {err:?}"))
     }
 
     /// Try spawning a new Arbiter thread and start its event loop.
+    ///
+    /// # Panics
+    /// Panics if a [System] is not registered on the current thread.
+    ///
+    /// # Errors
+    /// Returns [`io::ErrorKind::InvalidInput`] if the thread name contains a NUL byte.
+    /// Returns an `io::Error` if creating the thread or Tokio runtime fails.
     pub fn try_build(self) -> io::Result<Arbiter> {
         let sys = System::current();
         let system_id = sys.id();
@@ -357,6 +365,14 @@ impl ArbiterBuilder {
             Some(nf) => nf(system_id, arb_id),
             None => format!("actix-rt|system:{}|arbiter:{}", system_id, arb_id),
         };
+
+        if name.contains('\0') {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Arbiter thread name must not contain a NUL byte",
+            ));
+        }
+
         let runtime_factory = self.runtime_factory.unwrap_or_else(|| {
             Box::new(|| crate::runtime::default_tokio_runtime().map(|rt| rt.into()))
         });
