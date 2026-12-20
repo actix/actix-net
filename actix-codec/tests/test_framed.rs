@@ -1,4 +1,4 @@
-#![allow(missing_docs)]
+//! Tests for framed reads, writes, and transport state.
 
 use std::{
     collections::VecDeque,
@@ -9,7 +9,6 @@ use std::{
 
 use actix_codec::{AsyncWrite, BytesCodec, Decoder, Encoder, Framed, FramedParts, LinesCodec};
 use bytes::{Bytes, BytesMut};
-use futures_core::Stream;
 use futures_sink::Sink;
 use tokio_test::{assert_pending, assert_ready, task};
 
@@ -58,12 +57,10 @@ fn prefilled_frame_is_ready_without_another_read() {
     // Keep the reader open without sending more data.
     let (io, _handle) = tokio_test::io::Builder::new().build_with_handle();
     let parts = FramedParts::with_read_buf(io, LinesCodec::new(), BytesMut::from("ok\n"));
-    let mut framed = Framed::from_parts(parts);
+    let mut framed = task::spawn(Framed::from_parts(parts));
 
-    task::spawn(()).enter(|cx, _| {
-        let item = assert_ready!(Pin::new(&mut framed).poll_next(cx));
-        assert_eq!(item.unwrap().unwrap(), "ok");
-    });
+    let item = assert_ready!(framed.poll_next());
+    assert_eq!(item.unwrap().unwrap(), "ok");
 }
 
 #[test]
@@ -71,29 +68,24 @@ fn prefilled_frame_in_public_read_buf_is_ready() {
     let (io, _handle) = tokio_test::io::Builder::new().build_with_handle();
     let mut parts = FramedParts::new(io, LinesCodec::new());
     parts.read_buf.extend_from_slice(b"ok\n");
-    let mut framed = Framed::from_parts(parts);
+    let mut framed = task::spawn(Framed::from_parts(parts));
 
-    task::spawn(()).enter(|cx, _| {
-        let item = assert_ready!(Pin::new(&mut framed).poll_next(cx));
-        assert_eq!(item.unwrap().unwrap(), "ok");
-    });
+    let item = assert_ready!(framed.poll_next());
+    assert_eq!(item.unwrap().unwrap(), "ok");
 }
 
 #[test]
 fn prefilled_frame_waits_for_missing_bytes() {
     let (io, mut handle) = tokio_test::io::Builder::new().build_with_handle();
     let parts = FramedParts::with_read_buf(io, LinesCodec::new(), BytesMut::from("pre"));
-    let mut framed = Framed::from_parts(parts);
-    let mut task = task::spawn(());
+    let mut framed = task::spawn(Framed::from_parts(parts));
 
-    task.enter(|cx, _| assert_pending!(Pin::new(&mut framed).poll_next(cx)));
+    assert_pending!(framed.poll_next());
 
     handle.read(b"fix\n");
 
-    task.enter(|cx, _| {
-        let item = assert_ready!(Pin::new(&mut framed).poll_next(cx));
-        assert_eq!(item.unwrap().unwrap(), "prefix");
-    });
+    let item = assert_ready!(framed.poll_next());
+    assert_eq!(item.unwrap().unwrap(), "prefix");
 }
 
 #[test]
@@ -101,46 +93,32 @@ fn transformations_preserve_readable_and_eof_state() {
     let io = tokio_test::io::Builder::new()
         .read(b"first\nsecond\nlast")
         .build();
-    let mut framed = Framed::new(io, LinesCodec::new());
+    let mut framed = task::spawn(Framed::new(io, LinesCodec::new()));
 
-    task::spawn(()).enter(|cx, _| {
-        assert_eq!(
-            assert_ready!(Pin::new(&mut framed).poll_next(cx))
-                .unwrap()
-                .unwrap(),
-            "first"
-        );
-    });
+    assert_eq!(assert_ready!(framed.poll_next()).unwrap().unwrap(), "first");
 
-    let mut framed = Framed::from_parts(framed.into_parts())
-        .into_map_io(Box::new)
-        .into_map_codec(|_| LinesCodec::new())
-        .replace_codec(LinesCodec::new());
+    let mut framed = task::spawn(
+        Framed::from_parts(framed.into_inner().into_parts())
+            .into_map_io(Box::new)
+            .into_map_codec(|_| LinesCodec::new())
+            .replace_codec(LinesCodec::new()),
+    );
 
-    task::spawn(()).enter(|cx, _| {
-        assert_eq!(
-            assert_ready!(Pin::new(&mut framed).poll_next(cx))
-                .unwrap()
-                .unwrap(),
-            "second"
-        );
-        assert_eq!(
-            assert_ready!(Pin::new(&mut framed).poll_next(cx))
-                .unwrap()
-                .unwrap(),
-            "last"
-        );
-    });
+    assert_eq!(
+        assert_ready!(framed.poll_next()).unwrap().unwrap(),
+        "second"
+    );
+    assert_eq!(assert_ready!(framed.poll_next()).unwrap().unwrap(), "last");
 
-    let mut framed = Framed::from_parts(framed.into_parts())
-        .into_map_io(Box::new)
-        .into_map_codec(|_| LinesCodec::new())
-        .replace_codec(LinesCodec::new());
+    let mut framed = task::spawn(
+        Framed::from_parts(framed.into_inner().into_parts())
+            .into_map_io(Box::new)
+            .into_map_codec(|_| LinesCodec::new())
+            .replace_codec(LinesCodec::new()),
+    );
 
-    task::spawn(()).enter(|cx, _| {
-        assert!(assert_ready!(Pin::new(&mut framed).poll_next(cx)).is_none());
-        assert!(assert_ready!(Pin::new(&mut framed).poll_next(cx)).is_none());
-    });
+    assert!(assert_ready!(framed.poll_next()).is_none());
+    assert!(assert_ready!(framed.poll_next()).is_none());
 }
 
 struct CountEof {
@@ -169,17 +147,17 @@ fn repeated_next_item_does_not_finalize_the_same_eof_twice() {
             calls: 0,
             final_frames,
         };
-        let mut framed = Framed::new(&b""[..], codec);
+        let mut framed = task::spawn(Framed::new(&b""[..], codec));
 
-        task::spawn(()).enter(|cx, _| {
+        framed.enter(|cx, mut framed| {
             for _ in 0..final_frames {
-                assert_ready!(Pin::new(&mut framed).next_item(cx))
+                assert_ready!(framed.as_mut().next_item(cx))
                     .unwrap()
                     .unwrap();
             }
 
-            assert!(assert_ready!(Pin::new(&mut framed).next_item(cx)).is_none());
-            assert!(assert_ready!(Pin::new(&mut framed).next_item(cx)).is_none());
+            assert!(assert_ready!(framed.as_mut().next_item(cx)).is_none());
+            assert!(assert_ready!(framed.as_mut().next_item(cx)).is_none());
         });
 
         assert_eq!(framed.codec_ref().calls, final_frames + 1);
@@ -188,19 +166,19 @@ fn repeated_next_item_does_not_finalize_the_same_eof_twice() {
 
 #[test]
 fn unrecoverable_decode_error_is_returned_once() {
-    let mut framed = Framed::new(&b"abc\nx\n"[..], LinesCodec::new_with_max_length(2));
+    let mut framed = task::spawn(Framed::new(
+        &b"abc\nx\n"[..],
+        LinesCodec::new_with_max_length(2),
+    ));
 
-    task::spawn(()).enter(|cx, _| {
-        let mut stream = Pin::new(&mut framed);
-        let first = assert_ready!(stream.as_mut().poll_next(cx));
-        assert_eq!(
-            first.unwrap().unwrap_err().kind(),
-            io::ErrorKind::InvalidData
-        );
+    let first = assert_ready!(framed.poll_next());
+    assert_eq!(
+        first.unwrap().unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
 
-        let second = assert_ready!(stream.poll_next(cx));
-        assert!(second.is_none(), "got {second:?}");
-    });
+    let second = assert_ready!(framed.poll_next());
+    assert!(second.is_none(), "got {second:?}");
 }
 
 #[test]
@@ -216,16 +194,13 @@ fn unrecoverable_decode_eof_error_is_returned_once() {
         }
     }
 
-    let mut framed = Framed::new(&b"x"[..], IncompleteFrame);
+    let mut framed = task::spawn(Framed::new(&b"x"[..], IncompleteFrame));
 
-    task::spawn(()).enter(|cx, _| {
-        let mut stream = Pin::new(&mut framed);
-        let first = assert_ready!(stream.as_mut().poll_next(cx));
-        assert!(first.unwrap().is_err());
+    let first = assert_ready!(framed.poll_next());
+    assert!(first.unwrap().is_err());
 
-        let second = assert_ready!(stream.poll_next(cx));
-        assert!(second.is_none(), "got {second:?}");
-    });
+    let second = assert_ready!(framed.poll_next());
+    assert!(second.is_none(), "got {second:?}");
 }
 
 #[test]
@@ -233,34 +208,30 @@ fn read_error_is_returned() {
     let io = tokio_test::io::Builder::new()
         .read_error(io::ErrorKind::ConnectionReset.into())
         .build();
-    let mut framed = Framed::new(io, BytesCodec);
+    let mut framed = task::spawn(Framed::new(io, BytesCodec));
 
-    task::spawn(()).enter(|cx, _| {
-        assert_eq!(
-            assert_ready!(Pin::new(&mut framed).poll_next(cx))
-                .unwrap()
-                .unwrap_err()
-                .kind(),
-            io::ErrorKind::ConnectionReset
-        );
-    });
+    assert_eq!(
+        assert_ready!(framed.poll_next())
+            .unwrap()
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::ConnectionReset
+    );
 }
 
 #[test]
 fn decode_errors_are_returned_before_and_at_eof() {
     for input in [&b"\xff\n"[..], &b"\xff"[..]] {
         let io = tokio_test::io::Builder::new().read(input).build();
-        let mut framed = Framed::new(io, LinesCodec::new());
+        let mut framed = task::spawn(Framed::new(io, LinesCodec::new()));
 
-        task::spawn(()).enter(|cx, _| {
-            assert_eq!(
-                assert_ready!(Pin::new(&mut framed).poll_next(cx))
-                    .unwrap()
-                    .unwrap_err()
-                    .kind(),
-                io::ErrorKind::InvalidData
-            );
-        });
+        assert_eq!(
+            assert_ready!(framed.poll_next())
+                .unwrap()
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
     }
 }
 
@@ -269,21 +240,16 @@ fn pending_read_resumes_when_more_data_arrives() {
     let (io, mut handle) = tokio_test::io::Builder::new()
         .read(b"part")
         .build_with_handle();
-    let mut framed = Framed::new(io, LinesCodec::new());
-    let mut task = task::spawn(());
+    let mut framed = task::spawn(Framed::new(io, LinesCodec::new()));
 
-    task.enter(|cx, _| assert_pending!(Pin::new(&mut framed).poll_next(cx)));
+    assert_pending!(framed.poll_next());
 
     handle.read(b"ial\n");
 
-    task.enter(|cx, _| {
-        assert_eq!(
-            assert_ready!(Pin::new(&mut framed).poll_next(cx))
-                .unwrap()
-                .unwrap(),
-            "partial"
-        );
-    });
+    assert_eq!(
+        assert_ready!(framed.poll_next()).unwrap().unwrap(),
+        "partial"
+    );
 }
 
 #[test]
@@ -294,18 +260,15 @@ fn new_codec_can_consume_a_previous_partial_frame() {
         let (io, _handle) = tokio_test::io::Builder::new()
             .read(b"ok")
             .build_with_handle();
-        let mut framed = Framed::new(io, LinesCodec::new());
-        let mut task = task::spawn(());
+        let mut framed = task::spawn(Framed::new(io, LinesCodec::new()));
 
-        task.enter(|cx, _| assert_pending!(Pin::new(&mut framed).poll_next(cx)));
+        assert_pending!(framed.poll_next());
         assert!(!framed.is_read_buf_empty());
 
-        let mut framed = change(framed);
+        let mut framed = task::spawn(change(framed.into_inner()));
 
-        task.enter(|cx, _| {
-            let item = assert_ready!(Pin::new(&mut framed).poll_next(cx));
-            assert_eq!(item.unwrap().unwrap(), "ok");
-        });
+        let item = assert_ready!(framed.poll_next());
+        assert_eq!(item.unwrap().unwrap(), "ok");
     }
 
     check(|framed| framed.into_map_codec(|_| BytesCodec));
@@ -321,16 +284,9 @@ fn read_buffer_grows_for_large_frames() {
     let io = tokio_test::io::Builder::new()
         .read(input.as_bytes())
         .build();
-    let mut framed = Framed::new(io, LinesCodec::new());
+    let mut framed = task::spawn(Framed::new(io, LinesCodec::new()));
 
-    task::spawn(()).enter(|cx, _| {
-        assert_eq!(
-            assert_ready!(Pin::new(&mut framed).poll_next(cx))
-                .unwrap()
-                .unwrap(),
-            line
-        );
-    });
+    assert_eq!(assert_ready!(framed.poll_next()).unwrap().unwrap(), line);
 }
 
 #[derive(Default)]
@@ -372,21 +328,23 @@ fn partial_writes_preserve_remaining_bytes_while_pending() {
         flushes: [Poll::Pending, Poll::Ready(Ok(()))].into(),
         ..Writer::default()
     };
-    let mut framed = Framed::from_parts(FramedParts::new(io, BytesCodec));
+    let framed = Framed::from_parts(FramedParts::new(io, BytesCodec));
 
-    Pin::new(&mut framed)
-        .start_send(Bytes::from_static(b"hello"))
-        .unwrap();
+    task::spawn(framed).enter(|cx, mut framed| {
+        assert_ready!(framed.as_mut().poll_ready(cx)).unwrap();
+        framed
+            .as_mut()
+            .start_send(Bytes::from_static(b"hello"))
+            .unwrap();
 
-    task::spawn(()).enter(|cx, _| {
-        assert_pending!(Pin::new(&mut framed).poll_flush(cx));
+        assert_pending!(framed.as_mut().poll_flush(cx));
         assert_eq!(framed.io_ref().written, b"he");
         assert!(!framed.is_write_buf_empty());
 
-        assert_pending!(Pin::new(&mut framed).poll_flush(cx));
+        assert_pending!(framed.as_mut().poll_flush(cx));
         assert!(framed.is_write_buf_empty());
 
-        assert_ready!(Pin::new(&mut framed).poll_flush(cx)).unwrap();
+        assert_ready!(framed.as_mut().poll_flush(cx)).unwrap();
         assert_eq!(framed.io_ref().written, b"hello");
     });
 }
@@ -404,22 +362,24 @@ fn write_errors_preserve_unsent_bytes() {
             writes: [Poll::Ready(result)].into(),
             ..Writer::default()
         };
-        let mut framed = Framed::new(io, BytesCodec);
+        let mut task = task::spawn(Framed::new(io, BytesCodec));
 
-        Pin::new(&mut framed)
-            .start_send(Bytes::from_static(b"hello"))
-            .unwrap();
+        task.enter(|cx, mut framed| {
+            assert_ready!(framed.as_mut().poll_ready(cx)).unwrap();
+            framed
+                .as_mut()
+                .start_send(Bytes::from_static(b"hello"))
+                .unwrap();
 
-        task::spawn(()).enter(|cx, _| {
             assert_eq!(
-                assert_ready!(Pin::new(&mut framed).poll_flush(cx))
+                assert_ready!(framed.as_mut().poll_flush(cx))
                     .unwrap_err()
                     .kind(),
                 expected
             );
         });
 
-        assert_eq!(framed.into_parts().write_buf, "hello");
+        assert_eq!(task.into_inner().into_parts().write_buf, "hello");
     }
 }
 
@@ -429,11 +389,11 @@ fn underlying_flush_error_is_returned() {
         flushes: [Poll::Ready(Err(io::ErrorKind::BrokenPipe.into()))].into(),
         ..Writer::default()
     };
-    let mut framed = Framed::new(io, BytesCodec);
+    let framed = Framed::new(io, BytesCodec);
 
-    task::spawn(()).enter(|cx, _| {
+    task::spawn(framed).enter(|cx, mut framed| {
         assert_eq!(
-            assert_ready!(Pin::new(&mut framed).poll_flush(cx))
+            assert_ready!(framed.as_mut().poll_flush(cx))
                 .unwrap_err()
                 .kind(),
             io::ErrorKind::BrokenPipe
@@ -443,20 +403,18 @@ fn underlying_flush_error_is_returned() {
 
 #[test]
 fn close_drains_queued_bytes_without_an_explicit_flush() {
-    let mut framed = Framed::new(Vec::new(), BytesCodec);
+    let framed = Framed::new(Vec::new(), BytesCodec);
 
-    task::spawn(()).enter(|cx, _| {
-        let mut sink = Pin::new(&mut framed);
+    task::spawn(framed).enter(|cx, mut sink| {
         assert_ready!(sink.as_mut().poll_ready(cx)).unwrap();
         sink.as_mut()
             .start_send(Bytes::from_static(b"hello"))
             .unwrap();
 
-        assert_ready!(sink.poll_close(cx)).unwrap();
+        assert_ready!(sink.as_mut().poll_close(cx)).unwrap();
+        assert_eq!(sink.io_ref(), b"hello");
+        assert!(sink.is_write_buf_empty());
     });
-
-    assert_eq!(framed.io_ref(), b"hello");
-    assert!(framed.is_write_buf_empty());
 }
 
 #[test]
@@ -470,21 +428,23 @@ fn close_resumes_a_pending_write_and_propagates_errors() {
         .into(),
         ..Writer::default()
     };
-    let mut framed = Framed::new(io, BytesCodec);
+    let mut task = task::spawn(Framed::new(io, BytesCodec));
 
-    Pin::new(&mut framed)
-        .start_send(Bytes::from_static(b"hello"))
-        .unwrap();
+    task.enter(|cx, mut framed| {
+        assert_ready!(framed.as_mut().poll_ready(cx)).unwrap();
+        framed
+            .as_mut()
+            .start_send(Bytes::from_static(b"hello"))
+            .unwrap();
 
-    task::spawn(()).enter(|cx, _| {
-        assert_pending!(Pin::new(&mut framed).poll_close(cx));
+        assert_pending!(framed.as_mut().poll_close(cx));
         assert_eq!(framed.io_ref().written, b"he");
 
-        let err = assert_ready!(Pin::new(&mut framed).poll_close(cx)).unwrap_err();
+        let err = assert_ready!(framed.as_mut().poll_close(cx)).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::BrokenPipe);
     });
 
-    assert_eq!(framed.into_parts().write_buf, "llo");
+    assert_eq!(task.into_inner().into_parts().write_buf, "llo");
 }
 
 #[test]
@@ -494,14 +454,14 @@ fn close_waits_for_flush_and_shutdown() {
         shutdowns: [Poll::Pending, Poll::Ready(Ok(()))].into(),
         ..Writer::default()
     };
-    let mut framed = Framed::new(io, BytesCodec);
+    let framed = Framed::new(io, BytesCodec);
 
-    task::spawn(()).enter(|cx, _| {
-        assert_pending!(Pin::new(&mut framed).poll_close(cx));
+    task::spawn(framed).enter(|cx, mut framed| {
+        assert_pending!(framed.as_mut().poll_close(cx));
         assert_eq!(framed.io_ref().shutdowns.len(), 2);
 
-        assert_pending!(Pin::new(&mut framed).poll_close(cx));
-        assert_ready!(Pin::new(&mut framed).poll_close(cx)).unwrap();
+        assert_pending!(framed.as_mut().poll_close(cx));
+        assert_ready!(framed.as_mut().poll_close(cx)).unwrap();
         assert!(framed.io_ref().shutdowns.is_empty());
     });
 }
@@ -512,11 +472,11 @@ fn close_returns_flush_error_without_shutdown() {
         flushes: [Poll::Ready(Err(io::ErrorKind::BrokenPipe.into()))].into(),
         ..Writer::default()
     };
-    let mut framed = Framed::new(io, BytesCodec);
+    let framed = Framed::new(io, BytesCodec);
 
-    task::spawn(()).enter(|cx, _| {
+    task::spawn(framed).enter(|cx, mut framed| {
         assert_eq!(
-            assert_ready!(Pin::new(&mut framed).poll_close(cx))
+            assert_ready!(framed.as_mut().poll_close(cx))
                 .unwrap_err()
                 .kind(),
             io::ErrorKind::BrokenPipe
@@ -531,19 +491,19 @@ fn close_returns_shutdown_error_after_flush() {
         shutdowns: [Poll::Ready(Err(io::ErrorKind::ConnectionReset.into()))].into(),
         ..Writer::default()
     };
-    let mut framed = Framed::new(io, BytesCodec);
+    let framed = Framed::new(io, BytesCodec);
 
-    task::spawn(()).enter(|cx, _| {
+    task::spawn(framed).enter(|cx, mut framed| {
         assert_eq!(
-            assert_ready!(Pin::new(&mut framed).poll_close(cx))
+            assert_ready!(framed.as_mut().poll_close(cx))
                 .unwrap_err()
                 .kind(),
             io::ErrorKind::ConnectionReset
         );
-    });
 
-    assert!(framed.io_ref().flushes.is_empty());
-    assert!(framed.io_ref().shutdowns.is_empty());
+        assert!(framed.io_ref().flushes.is_empty());
+        assert!(framed.io_ref().shutdowns.is_empty());
+    });
 }
 
 struct RejectEncoder;
@@ -558,33 +518,92 @@ impl Encoder<Bytes> for RejectEncoder {
 
 #[test]
 fn encode_error_is_returned_without_writing_to_io() {
-    let mut framed = Framed::new(Writer::default(), RejectEncoder);
+    let framed = Framed::new(Writer::default(), RejectEncoder);
 
-    assert_eq!(
-        Pin::new(&mut framed)
+    task::spawn(framed).enter(|cx, mut framed| {
+        assert_ready!(framed.as_mut().poll_ready(cx)).unwrap();
+        let err = framed
+            .as_mut()
             .start_send(Bytes::from_static(b"foo"))
-            .unwrap_err()
-            .kind(),
-        io::ErrorKind::InvalidInput
-    );
-    assert!(framed.is_write_buf_empty());
+            .unwrap_err();
+
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+        assert!(framed.is_write_buf_empty());
+    });
 }
 
 #[test]
 fn write_buffer_reports_high_water_mark() {
-    let mut framed = Framed::new(Writer::default(), BytesCodec);
+    let framed = Framed::new(Writer::default(), BytesCodec);
 
-    Pin::new(&mut framed)
-        .start_send(Bytes::from(vec![0; 8 * 1024 - 1]))
-        .unwrap();
+    task::spawn(framed).enter(|cx, mut framed| {
+        assert_ready!(framed.as_mut().poll_ready(cx)).unwrap();
+        framed
+            .as_mut()
+            .start_send(Bytes::from(vec![0; 8 * 1024 - 1]))
+            .unwrap();
 
-    assert!(!framed.is_write_buf_full());
-    assert!(framed.is_write_ready());
+        assert!(!framed.is_write_buf_full());
+        assert!(framed.is_write_ready());
 
-    Pin::new(&mut framed)
-        .start_send(Bytes::from_static(b"x"))
-        .unwrap();
+        assert_ready!(framed.as_mut().poll_ready(cx)).unwrap();
+        framed
+            .as_mut()
+            .start_send(Bytes::from_static(b"x"))
+            .unwrap();
 
-    assert!(framed.is_write_buf_full());
-    assert!(!framed.is_write_ready());
+        assert!(framed.is_write_buf_full());
+        assert!(!framed.is_write_ready());
+    });
+}
+
+#[test]
+fn poll_ready_drains_a_full_buffer_before_accepting_more_bytes() {
+    const FRAMES: u32 = 2048;
+
+    let expected = (0..=FRAMES).flat_map(u32::to_be_bytes).collect::<Vec<_>>();
+    let io = Writer {
+        writes: [
+            Poll::Pending,
+            Poll::Ready(Ok(2048)),
+            Poll::Ready(Ok(2048)),
+            Poll::Ready(Ok(2048)),
+            Poll::Ready(Ok(2048)),
+            Poll::Ready(Ok(4)),
+        ]
+        .into(),
+        flushes: [Poll::Ready(Ok(())), Poll::Ready(Ok(()))].into(),
+        ..Writer::default()
+    };
+    let framed = Framed::new(io, BytesCodec);
+
+    task::spawn(framed).enter(|cx, mut sink| {
+        for i in 0..FRAMES {
+            assert_ready!(sink.as_mut().poll_ready(cx)).unwrap();
+            sink.as_mut()
+                .start_send(Bytes::copy_from_slice(&i.to_be_bytes()))
+                .unwrap();
+        }
+
+        assert!(sink.is_write_buf_full());
+        assert_pending!(sink.as_mut().poll_ready(cx));
+        assert!(sink.io_ref().written.is_empty());
+        assert!(!sink.is_write_ready());
+
+        assert_ready!(sink.as_mut().poll_ready(cx)).unwrap();
+        assert_eq!(sink.io_ref().written, expected[..8 * 1024]);
+        assert!(sink.is_write_buf_empty());
+        assert!(sink.is_write_ready());
+        assert_eq!(sink.io_ref().flushes.len(), 1);
+
+        sink.as_mut()
+            .start_send(Bytes::copy_from_slice(&FRAMES.to_be_bytes()))
+            .unwrap();
+
+        assert_ready!(sink.as_mut().poll_flush(cx)).unwrap();
+        assert_eq!(sink.io_ref().written, expected);
+        assert!(sink.is_write_buf_empty());
+        assert!(sink.io_ref().writes.is_empty());
+        assert!(sink.io_ref().flushes.is_empty());
+    });
 }
