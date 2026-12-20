@@ -47,7 +47,7 @@ impl<R: Host> ConnectInfo<R> {
 
     /// Set connection port.
     ///
-    /// If request provided a port, this will override it.
+    /// This overrides the request port without changing any resolved socket addresses.
     pub fn set_port(mut self, port: u16) -> Self {
         self.port = port;
         self
@@ -92,9 +92,9 @@ impl<R: Host> ConnectInfo<R> {
         self.request.hostname()
     }
 
-    /// Returns request port.
+    /// Returns the connection port, including any override from [`Self::set_port`].
     pub fn port(&self) -> u16 {
-        self.request.port().unwrap_or(self.port)
+        self.port
     }
 
     /// Get borrowed iterator of resolved request addresses.
@@ -182,6 +182,37 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn set_port_overrides_request_port() {
+        for host in ["example.com", "example.com:8080"] {
+            let info = ConnectInfo::new(host).set_port(9090);
+
+            assert_eq!(info.port(), 9090);
+            assert_eq!(info.to_string(), "example.com:9090");
+        }
+    }
+
+    #[test]
+    fn set_port_overrides_request_port_with_addr() {
+        let addr = SocketAddr::from(([127, 0, 0, 1], 4242));
+        let info = ConnectInfo::with_addr("example.com:8080", addr);
+        assert_eq!(info.port(), 8080);
+
+        let info = info.set_port(9090);
+        assert_eq!(info.port(), 9090);
+        assert_eq!(info.addrs().next(), Some(addr));
+    }
+
+    #[cfg(feature = "uri")]
+    #[test]
+    fn set_port_overrides_scheme_default() {
+        let uri = "https://example.com/".parse::<http_1::Uri>().unwrap();
+        let info = ConnectInfo::new(uri).set_port(9090);
+
+        assert_eq!(info.port(), 9090);
+        assert_eq!(info.to_string(), "example.com:9090");
+    }
 
     #[test]
     fn test_addr_iter_multi() {
