@@ -38,6 +38,9 @@ pin_project! {
     /// write half with an encoder alone. A bidirectional transport can send and receive different
     /// frame types.
     ///
+    /// [`Stream::poll_next()`] calls [`Self::next_item()`] to receive a frame. [`Sink::start_send()`]
+    /// calls [`Self::write()`] to queue a frame for [`Self::flush()`] or [`Self::close()`].
+    ///
     /// The read buffer holds bytes until the decoder consumes them. The write buffer holds encoded
     /// bytes until the transport writes them to the I/O object. At 8 KiB of queued output,
     /// [`Sink::poll_ready`] starts a [flush](Self::flush) to apply backpressure. A single frame can
@@ -74,6 +77,8 @@ impl<T, U> Framed<T, U> {
     }
 
     /// Returns a mutable reference to the underlying codec.
+    /// If the decoder needs more input, changing it through this reference leaves the transport
+    /// waiting for more bytes.
     ///
     /// To let a new codec process buffered input before the next read, use [`Self::replace_codec`].
     pub fn codec_mut(&mut self) -> &mut U {
@@ -112,21 +117,26 @@ impl<T, U> Framed<T, U> {
     }
 
     /// Returns `true` if the write buffer contains at least 8 KiB of encoded data.
+    ///
+    /// At this threshold, [`Sink::poll_ready()`] applies backpressure. Direct calls to
+    /// [`Self::write()`] can still queue more bytes.
     pub fn is_write_buf_full(&self) -> bool {
         self.write_buf.len() >= HW
     }
 
     /// Returns `true` if the write buffer contains less than 8 KiB of encoded data.
     ///
-    /// This checks only the buffer length. It does not poll the underlying writer.
+    /// This checks only the buffer length. If it returns `false`, [`Sink::poll_ready()`] calls
+    /// [`Self::flush()`] before accepting another item.
     pub fn is_write_ready(&self) -> bool {
         self.write_buf.len() < HW
     }
 
     /// Replaces the codec and preserves both buffers and the read state.
     ///
-    /// The new codec can decode buffered input before the next read. Queued output
-    /// keeps its original encoding. Replacing the codec does not clear a terminal decoder error.
+    /// The new codec can decode buffered input before the next read. Queued output keeps its
+    /// original encoding. Replacing the codec preserves EOF and cannot restart a stream that
+    /// ended with a decoder error.
     pub fn replace_codec<U2>(self, codec: U2) -> Framed<T, U2> {
         self.map_codec(|_| codec)
     }
@@ -193,7 +203,8 @@ impl<T, U> Framed<T, U> {
     /// Polls for the next frame, reading more bytes as needed.
     ///
     /// Returns `Poll::Ready(Some(Ok(frame)))` for each frame. If the decoder needs more input and
-    /// the reader is pending, this method retains the buffered bytes and returns [`Poll::Pending`].
+    /// the reader is pending, this method returns [`Poll::Pending`]. The buffer retains unread
+    /// bytes across pending reads and read errors.
     ///
     /// At EOF, [`Decoder::decode_eof`] can yield final frames, one per poll. Once it returns
     /// `Ok(None)`, this and subsequent polls return `Poll::Ready(None)` without calling it again.
@@ -275,10 +286,13 @@ impl<T, U> Framed<T, U> {
         }
     }
 
-    /// Writes all queued bytes, then flushes the underlying writer.
+    /// Writes all queued bytes, then calls [`AsyncWrite::poll_flush()`] on the underlying writer.
     ///
-    /// If a write is pending, the buffer retains the unsent bytes for the next poll. A write of
-    /// zero bytes with data still queued returns an [`io::ErrorKind::WriteZero`] error.
+    /// The type parameter `I` selects the error type of [`Encoder<I>`](Encoder). For example,
+    /// `flush::<&str>` with [`LinesCodec`](crate::LinesCodec) also flushes any queued `String` data.
+    ///
+    /// If a write returns [`Poll::Pending`] or an error, the buffer retains the unsent bytes.
+    /// A zero-byte write with data still queued returns an [`io::ErrorKind::WriteZero`] error.
     pub fn flush<I>(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), U::Error>>
     where
         T: AsyncWrite,
@@ -311,7 +325,9 @@ impl<T, U> Framed<T, U> {
         Poll::Ready(Ok(()))
     }
 
-    /// [Flushes](Self::flush) all queued output, then shuts down the underlying writer.
+    /// [Flushes](Self::flush) all queued output, then calls [`AsyncWrite::poll_shutdown()`].
+    ///
+    /// As with [`Self::flush()`], `I` selects the error type of [`Encoder<I>`](Encoder).
     ///
     /// Shutdown starts only after the flush succeeds. Poll again if either step returns
     /// [`Poll::Pending`].
@@ -388,6 +404,9 @@ impl<T, U> Framed<T, U> {
     /// bytes. Encoded output stays queued. Parts from [`Self::into_parts`] preserve whether the
     /// reader reached EOF or the decoder returned a terminal error.
     ///
+    /// After a terminal decoder error, [`Self::next_item()`] returns `Poll::Ready(None)` even
+    /// if the read buffer still contains bytes.
+    ///
     /// The I/O object and codec determine which of [`Stream`] and [`Sink`] the transport implements.
     pub fn from_parts(mut parts: FramedParts<T, U>) -> Framed<T, U> {
         if !parts.read_buf.is_empty() {
@@ -418,6 +437,8 @@ impl<T, U> Framed<T, U> {
 }
 
 /// The components and read state of a [`Framed`] transport.
+/// [`Self::new()`] and [`Self::with_read_buf()`] start with fresh read state. Parts from an
+/// existing transport retain its EOF and terminal decoder error flags.
 ///
 /// Use [`Framed::into_parts`] to access both buffers and [`Framed::from_parts`] to rebuild the
 /// transport. Keep the codec's decoder state consistent with the contents of [`Self::read_buf`].

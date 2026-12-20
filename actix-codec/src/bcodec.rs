@@ -4,10 +4,11 @@ use bytes::{Buf, Bytes, BytesMut};
 
 use super::{Decoder, Encoder};
 
-/// Encodes and decodes raw bytes without adding delimiters.
+/// Encodes and decodes raw bytes without delimiters.
 ///
-/// The encoder appends each [`Bytes`] value to the write buffer. The decoder returns all bytes
-/// currently in the read buffer as one [`BytesMut`] chunk, or `Ok(None)` if the buffer is empty.
+/// [`Encoder<Bytes>`](Encoder) appends each [`Bytes`] value to the write buffer. [`Decoder`] takes
+/// all bytes currently in the read buffer as one [`BytesMut`] chunk, or returns `Ok(None)` if the
+/// buffer is empty.
 ///
 /// Chunks do not preserve message boundaries. A single write can span several chunks, and one
 /// chunk can contain data from several writes.
