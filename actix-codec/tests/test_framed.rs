@@ -143,6 +143,49 @@ fn transformations_preserve_readable_and_eof_state() {
     });
 }
 
+struct CountEof {
+    calls: usize,
+    final_frames: usize,
+}
+
+impl Decoder for CountEof {
+    type Item = ();
+    type Error = io::Error;
+
+    fn decode(&mut self, _: &mut BytesMut) -> io::Result<Option<()>> {
+        Ok(None)
+    }
+
+    fn decode_eof(&mut self, _: &mut BytesMut) -> io::Result<Option<()>> {
+        self.calls += 1;
+        Ok((self.calls <= self.final_frames).then_some(()))
+    }
+}
+
+#[test]
+fn repeated_next_item_does_not_finalize_the_same_eof_twice() {
+    for final_frames in [0, 2] {
+        let codec = CountEof {
+            calls: 0,
+            final_frames,
+        };
+        let mut framed = Framed::new(&b""[..], codec);
+
+        task::spawn(()).enter(|cx, _| {
+            for _ in 0..final_frames {
+                assert_ready!(Pin::new(&mut framed).next_item(cx))
+                    .unwrap()
+                    .unwrap();
+            }
+
+            assert!(assert_ready!(Pin::new(&mut framed).next_item(cx)).is_none());
+            assert!(assert_ready!(Pin::new(&mut framed).next_item(cx)).is_none());
+        });
+
+        assert_eq!(framed.codec_ref().calls, final_frames + 1);
+    }
+}
+
 #[test]
 fn unrecoverable_decode_error_is_returned_once() {
     let mut framed = Framed::new(&b"abc\nx\n"[..], LinesCodec::new_with_max_length(2));

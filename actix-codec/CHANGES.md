@@ -6,6 +6,7 @@
 - Fixed `Framed::close` to write buffered data before shutting down the underlying stream.
 - Fixed `Framed::replace_codec` and `Framed::into_map_codec` to let the new codec decode buffered input without waiting for more data.
 - Fixed `Framed` to return a decoder error once and then end the stream.
+- Fixed `Framed::next_item` calling `Decoder::decode_eof` again after it returned `Ok(None)`.
 - Minimum supported Rust version (MSRV) is now 1.89.
 
 ## 0.5.4
