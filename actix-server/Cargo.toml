@@ -25,7 +25,7 @@ default = []
 actix-rt = { version = "2.14", default-features = false, features = ["net", "signal"] }
 actix-service = "2"
 futures-core = { version = "0.3.17", default-features = false, features = ["alloc"] }
-futures-util = { version = "0.3.17", default-features = false, features = ["alloc"] }
+futures-util = { version = "0.3.17", default-features = false, features = ["std"] }
 mio = { version = "1", features = ["os-poll", "net"] }
 socket2 = "0.6"
 tokio = { version = "1.51", features = ["macros", "rt", "sync"] }
