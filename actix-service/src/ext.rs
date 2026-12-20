@@ -11,12 +11,9 @@ pub trait ServiceExt<Req>: Service<Req> {
     /// Map this service's output to a different type, returning a new service
     /// of the resulting type.
     ///
-    /// This function is similar to the `Option::map` or `Iterator::map` where
-    /// it will change the type of the underlying service.
-    ///
-    /// Note that this function consumes the receiving service and returns a
-    /// wrapped version of it, similar to the existing `map` methods in the
-    /// standard library.
+    /// The service and its clones share one closure. Each successful response
+    /// calls the closure once. Responses can complete in a different order
+    /// from the requests.
     fn map<F, R>(self, f: F) -> Map<Self, F, Req, R>
     where
         Self: Sized,
@@ -64,6 +61,9 @@ impl<S, Req> ServiceExt<Req> for S where S: Service<Req> {}
 pub trait ServiceFactoryExt<Req>: ServiceFactory<Req> {
     /// Map this service's output to a different type, returning a new service
     /// of the resulting type.
+    ///
+    /// The factory clones the closure once per service. Each service reuses
+    /// its closure for all successful responses.
     fn map<F, R>(self, f: F) -> crate::map::MapServiceFactory<Self, F, Req, R>
     where
         Self: Sized,

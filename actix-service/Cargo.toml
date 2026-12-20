@@ -11,6 +11,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+async-lock = { version = "3.4", default-features = false }
 futures-core = { version = "0.3.17", default-features = false }
 pin-project-lite = "0.2"
 
