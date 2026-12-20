@@ -593,12 +593,12 @@ fn close_resumes_a_pending_write_and_propagates_errors() {
 }
 
 #[test]
-fn close_waits_for_flush_and_shutdown() {
+fn close_resumes_pending_shutdown_without_flushing_again() {
     let io = ScriptedWriter::new()
         .flush_pending()
         .flush_ok()
         .shutdown_pending()
-        .flush_ok()
+        .shutdown_pending()
         .shutdown_ok();
     let framed = Framed::new(io, BytesCodec);
 
@@ -609,8 +609,25 @@ fn close_waits_for_flush_and_shutdown() {
         assert_pending!(framed.as_mut().poll_close(cx));
         assert_eq!(framed.io_ref().actions.len(), 2);
 
+        assert_pending!(framed.as_mut().poll_close(cx));
         assert_ready!(framed.as_mut().poll_close(cx)).unwrap();
     });
+}
+
+#[test]
+fn close_rejects_output_queued_during_shutdown() {
+    let io = ScriptedWriter::new().flush_ok().shutdown_pending();
+    let mut task = task::spawn(Framed::new(io, BytesCodec));
+
+    task.enter(|cx, mut framed| {
+        assert_pending!(framed.as_mut().poll_close(cx));
+        framed.as_mut().write(Bytes::from_static(b"late")).unwrap();
+
+        let err = assert_ready!(framed.as_mut().poll_close(cx)).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::BrokenPipe);
+    });
+
+    assert_eq!(task.into_inner().into_parts().write_buf, "late");
 }
 
 #[test]
