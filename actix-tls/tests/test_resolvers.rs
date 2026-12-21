@@ -9,7 +9,7 @@ use std::{
 use actix_server::TestServer;
 use actix_service::{fn_service, Service, ServiceFactory};
 use actix_tls::connect::{
-    ConnectError, ConnectInfo, Connection, Connector, Host, Resolve, Resolver,
+    ConnectError, ConnectInfo, Connection, Connector, Host, Resolve, Resolver, ResolverService,
 };
 use futures_core::future::LocalBoxFuture;
 use tokio::net::TcpStream;
@@ -34,6 +34,28 @@ async fn custom_resolver() {
 
     let addr = LocalOnlyResolver.lookup("example.com", 8080).await.unwrap()[0];
     assert_eq!(addr, SocketAddr::new(Ipv4Addr::LOCALHOST.into(), 8080))
+}
+
+#[actix_rt::test]
+async fn ip_literals_skip_custom_resolver() {
+    struct NoLookup;
+
+    impl Resolve for NoLookup {
+        fn lookup<'a>(
+            &'a self,
+            host: &'a str,
+            port: u16,
+        ) -> LocalBoxFuture<'a, Result<Vec<SocketAddr>, Box<dyn std::error::Error>>> {
+            panic!("unexpected DNS lookup for {host}:{port}")
+        }
+    }
+
+    let resolver = ResolverService::custom(NoLookup);
+
+    for addr in ["127.0.0.1:8080", "[::1]:8080", "[2001:db8::1]:443"] {
+        let req = resolver.call(ConnectInfo::new(addr)).await.unwrap();
+        assert!(req.addrs().eq([addr.parse::<SocketAddr>().unwrap()]));
+    }
 }
 
 #[actix_rt::test]
