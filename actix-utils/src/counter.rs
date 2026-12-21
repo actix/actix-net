@@ -97,10 +97,13 @@ impl CounterInner {
 
 impl fmt::Debug for CounterInner {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Release the borrow before the writer can call back into the counter.
+        let waiters = self.waiters.borrow().len();
+
         f.debug_struct("Counter")
             .field("count", &self.count.get())
             .field("capacity", &self.capacity)
-            .field("waiters", &self.waiters.borrow().len())
+            .field("waiters", &waiters)
             .finish()
     }
 }
@@ -127,6 +130,7 @@ impl Drop for CounterGuard {
 #[cfg(test)]
 mod tests {
     use std::{
+        fmt::{self, Write},
         sync::{
             atomic::{AtomicUsize, Ordering},
             Arc,
@@ -134,7 +138,7 @@ mod tests {
         task::{Context, Wake, Waker},
     };
 
-    use super::Counter;
+    use super::{Counter, CounterGuard};
 
     #[derive(Default)]
     struct WakeCount(AtomicUsize);
@@ -143,6 +147,32 @@ mod tests {
         fn wake(self: Arc<Self>) {
             self.0.fetch_add(1, Ordering::Relaxed);
         }
+    }
+
+    #[test]
+    fn debug_writer_can_release_guard() {
+        struct Writer(Option<CounterGuard>);
+
+        impl Write for Writer {
+            fn write_str(&mut self, s: &str) -> fmt::Result {
+                if s.contains("waiters") {
+                    drop(self.0.take());
+                }
+
+                Ok(())
+            }
+        }
+
+        let counter = Counter::new(1);
+        let mut writer = Writer(Some(counter.get()));
+        let wakes = Arc::new(WakeCount::default());
+        let waker = Waker::from(wakes.clone());
+
+        assert!(!counter.available(&Context::from_waker(&waker)));
+        write!(writer, "{counter:?}").unwrap();
+
+        assert_eq!(counter.total(), 0);
+        assert_eq!(wakes.0.load(Ordering::Relaxed), 1);
     }
 
     #[test]
