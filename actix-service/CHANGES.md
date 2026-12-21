@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Fix `TransformExt::map_init_err` for middleware that wraps a service of a different type.
+  `actix-service` now implements `TransformExt<S, Req>` for every `T: Transform<S, Req>`.
+  If you get error E0119, remove your manual `TransformExt` implementation and keep your `Transform` implementation.
 
 ## 2.1.0
 
