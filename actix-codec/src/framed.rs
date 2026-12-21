@@ -34,6 +34,7 @@ bitflags! {
         const EOF = 0b0001;
         const READABLE = 0b0010;
         const DECODE_ERROR = 0b0100;
+        const SHUTTING_DOWN = 0b1000;
     }
 }
 
@@ -333,16 +334,24 @@ impl<T, U> Framed<T, U> {
     /// As with [`Self::flush()`], `I` selects the error type of [`Encoder<I>`](Encoder).
     ///
     /// Shutdown starts only after the flush succeeds. Poll again if either step returns
-    /// [`Poll::Pending`].
+    /// [`Poll::Pending`]. Subsequent polls resume shutdown without flushing again unless new bytes
+    /// are queued. In that case, this method tries to flush them and propagates any writer error.
     pub fn close<I>(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), U::Error>>
     where
         T: AsyncWrite,
         U: Encoder<I>,
     {
-        ready!(self.as_mut().flush(cx))?;
-        ready!(self.io_pin().poll_shutdown(cx))?;
+        if !self.is_write_buf_empty() {
+            // The flush can remain pending after the last write empties the buffer.
+            self.as_mut().project().flags.remove(Flags::SHUTTING_DOWN);
+        }
 
-        Poll::Ready(Ok(()))
+        if !self.flags.contains(Flags::SHUTTING_DOWN) {
+            ready!(self.as_mut().flush(cx))?;
+            self.as_mut().project().flags.insert(Flags::SHUTTING_DOWN);
+        }
+
+        self.io_pin().poll_shutdown(cx).map_err(Into::into)
     }
 }
 
