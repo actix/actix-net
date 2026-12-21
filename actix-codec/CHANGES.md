@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- Fixed `LinesCodec` skipping delimiters after a length error when the caller discarded the overlong line.
+## 0.5.7
+
+- Fixed `LinesCodec` skipping delimiters when the caller discards an overlong line after receiving a length error.
 
 ## 0.5.6
 
