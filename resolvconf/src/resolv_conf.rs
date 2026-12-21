@@ -10,10 +10,10 @@
 //! File read errors are returned unchanged. If no usable address is listed, the reader returns
 //! [`io::ErrorKind::NotFound`], including when the file has no `nameserver` entries.
 
-use std::{io, net::IpAddr};
+use std::{fs, io, net::IpAddr, str};
 
 pub(super) fn system_dns_resolver() -> io::Result<IpAddr> {
-    let config = std::fs::read_to_string("/etc/resolv.conf")?;
+    let config = fs::read("/etc/resolv.conf")?;
 
     parse_resolv_conf(&config).ok_or_else(|| {
         io::Error::new(
@@ -23,9 +23,12 @@ pub(super) fn system_dns_resolver() -> io::Result<IpAddr> {
     })
 }
 
-fn parse_resolv_conf(config: &str) -> Option<IpAddr> {
-    config.lines().find_map(|line| {
-        let mut fields = line.split(['#', ';']).next()?.split_whitespace();
+fn parse_resolv_conf(config: &[u8]) -> Option<IpAddr> {
+    config.split(|&byte| byte == b'\n').find_map(|line| {
+        // Returns line before any trailing comments, or whole line.
+        let directive = line.split(|&byte| matches!(byte, b'#' | b';')).next()?;
+
+        let mut fields = str::from_utf8(directive).ok()?.split_whitespace();
 
         if fields.next()? != "nameserver" {
             return None;
@@ -47,7 +50,7 @@ mod tests {
 
     #[test]
     fn preserves_nameserver_order_and_local_stub() {
-        let config = indoc! {"
+        let config = indoc! {b"
             search example.test
             nameserver 127.0.0.53
             nameserver 192.0.2.53
@@ -61,7 +64,7 @@ mod tests {
 
     #[test]
     fn accepts_ipv6_whitespace_and_comments() {
-        let config = indoc! {"
+        let config = indoc! {b"
             # nameserver 192.0.2.1\r
             ; nameserver 192.0.2.2
             \t nameserver\t2001:db8::53# comment
@@ -75,8 +78,18 @@ mod tests {
     }
 
     #[test]
+    fn ignores_non_utf8_comments() {
+        let config = b"# caf\xe9\nnameserver 192.0.2.53 ; caf\xe9\n";
+
+        assert_eq!(
+            parse_resolv_conf(config),
+            Some("192.0.2.53".parse().unwrap())
+        );
+    }
+
+    #[test]
     fn skips_malformed_entries_and_unusable_addresses() {
-        let config = indoc! {"
+        let config = indoc! {b"
             nameserver
             nameserver invalid
             nameservers 192.0.2.1
@@ -107,7 +120,7 @@ mod tests {
             "search example.test",
             "nameserver invalid",
         ] {
-            assert_eq!(parse_resolv_conf(config), None);
+            assert_eq!(parse_resolv_conf(config.as_bytes()), None);
         }
     }
 }
