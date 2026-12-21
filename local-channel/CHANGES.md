@@ -2,7 +2,10 @@
 
 ## Unreleased
 
-- Fix a panic when a debug writer sends on the channel while formatting `mpsc::Sender` or `mpsc::Receiver`. Both endpoints now omit queued messages from debug output and no longer require `T: Debug`.
+## 0.1.8
+
+- Prevent a potential panic in the `Debug` implementation.
+- The `Debug` implementations of `Sender<T>` and `Receiver<T>` no longer require `T: Debug`.
 
 ## 0.1.7
 
