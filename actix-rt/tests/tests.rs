@@ -598,3 +598,15 @@ fn arbiter_builder_name() {
     arbiter.stop();
     arbiter.join().unwrap();
 }
+
+#[test]
+fn arbiter_builder_rejects_nul_in_name() {
+    let _sys = System::new();
+
+    let err = Arbiter::builder()
+        .name(|_, _| "a\0b".to_owned())
+        .try_build()
+        .unwrap_err();
+
+    assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+}
