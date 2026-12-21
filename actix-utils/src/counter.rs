@@ -85,10 +85,12 @@ impl CounterInner {
 
         let waker = cx.waker();
         if self.waiters.borrow().iter().any(|w| w.will_wake(waker)) {
+            // The counter is full and this task is already registered for a wakeup.
             return false;
         }
 
-        // Cloning a waker can run user code and release a guard.
+        // Cloning a waker can run user code that drops a guard and wakes the waiters
+        // before we register. Recheck capacity so this task doesn't miss that wakeup.
         let waker = waker.clone();
         if self.count.get() < self.capacity.get() {
             return true;
