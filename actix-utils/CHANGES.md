@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Wake all tasks waiting on a `Counter` when the count drops below capacity.
+- `Counter::new(0)` now panics because a counter with zero capacity can never become available.
 - Minimum supported Rust version (MSRV) is now 1.89.
 
 ## 3.0.2

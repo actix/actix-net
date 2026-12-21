@@ -2,7 +2,9 @@
 
 use core::{
     cell::{Cell, RefCell},
-    fmt, task,
+    fmt,
+    num::NonZeroUsize,
+    task,
 };
 use std::rc::Rc;
 
@@ -15,8 +17,15 @@ use smallvec::SmallVec;
 pub struct Counter(Rc<CounterInner>);
 
 impl Counter {
-    /// Create `Counter` instance with max value.
+    /// Creates a counter with the given capacity.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `capacity` is 0.
     pub fn new(capacity: usize) -> Self {
+        let capacity =
+            NonZeroUsize::new(capacity).expect("Counter capacity must be greater than 0");
+
         Counter(Rc::new(CounterInner {
             capacity,
             count: Cell::new(0),
@@ -48,7 +57,7 @@ impl Counter {
 
 struct CounterInner {
     count: Cell<usize>,
-    capacity: usize,
+    capacity: NonZeroUsize,
     waiters: RefCell<SmallVec<[task::Waker; 1]>>,
 }
 
@@ -61,7 +70,7 @@ impl CounterInner {
         let num = self.count.get();
         self.count.set(num - 1);
 
-        if num == self.capacity {
+        if num == self.capacity.get() {
             // Release the borrow before a wake callback can register another waiter.
             for waker in self.waiters.take() {
                 waker.wake();
@@ -70,13 +79,8 @@ impl CounterInner {
     }
 
     fn available(&self, cx: &task::Context<'_>) -> bool {
-        if self.count.get() < self.capacity {
+        if self.count.get() < self.capacity.get() {
             return true;
-        }
-
-        // A zero-capacity counter can never drain its waiters.
-        if self.capacity == 0 {
-            return false;
         }
 
         let waker = cx.waker();
@@ -86,7 +90,7 @@ impl CounterInner {
 
         // Cloning a waker can run user code and release a guard.
         let waker = waker.clone();
-        if self.count.get() < self.capacity {
+        if self.count.get() < self.capacity.get() {
             return true;
         }
 
@@ -153,6 +157,12 @@ mod tests {
         fn wake(self: Arc<Self>) {
             self.0.fetch_add(1, Ordering::Relaxed);
         }
+    }
+
+    #[test]
+    #[should_panic(expected = "Counter capacity must be greater than 0")]
+    fn rejects_zero_capacity() {
+        Counter::new(0);
     }
 
     #[test]

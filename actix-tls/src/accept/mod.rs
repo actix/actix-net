@@ -68,7 +68,8 @@ thread_local! {
 ///
 /// This can be used to regulate global TLS CPU usage.
 ///
-/// By default, the handshake limit is 256.
+/// The default limit is 256. The limit must be greater than 0. A thread that captures a limit
+/// of 0 panics when it initializes its first TLS acceptor service.
 pub fn max_concurrent_tls_connect(num: usize) {
     MAX_CONN.store(num, Ordering::Relaxed);
 }
