@@ -11,8 +11,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-local-waker = "0.1"
 pin-project-lite = "0.2"
+smallvec = "1"
 
 [dev-dependencies]
 actix-rt = "2"
