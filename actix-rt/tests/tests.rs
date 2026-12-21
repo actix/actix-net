@@ -26,6 +26,56 @@ fn runtime_drives_tcp() {
     });
 }
 
+#[cfg(feature = "net")]
+#[test]
+fn tcp_read_ready_wakes_waiter() {
+    use std::future::poll_fn;
+
+    use actix_rt::net::{ActixStream, TcpListener, TcpStream};
+    use tokio::io::AsyncWriteExt as _;
+    use tokio_util::future::FutureExt as _;
+
+    System::new().block_on(async {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (server, _) = listener.accept().await.unwrap();
+
+        let (tx, rx) = oneshot::channel();
+        let waiter = actix_rt::spawn(async move {
+            // Clear any initial read readiness before polling the idle socket.
+            let err = server.try_read(&mut [0]).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::WouldBlock);
+
+            let mut first_poll = Some(tx);
+
+            poll_fn(|cx| {
+                let ready = ActixStream::poll_read_ready(&server, cx);
+
+                if let Some(tx) = first_poll.take() {
+                    assert!(ready.is_pending());
+                    tx.send(()).unwrap();
+                }
+
+                ready
+            })
+            .await
+        });
+
+        rx.await.unwrap();
+        client.write_all(b"x").await.unwrap();
+
+        let ready = waiter
+            .timeout(Duration::from_secs(2))
+            .await
+            .expect("TCP read readiness did not wake the waiter")
+            .unwrap()
+            .unwrap();
+        assert!(ready.is_readable());
+    });
+}
+
 #[cfg(all(unix, feature = "signal"))]
 #[test]
 fn runtime_registers_signal() {

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix `ActixStream::poll_read_ready` so it wakes the waiting task when a TCP stream becomes readable.
+
 ## 2.16.0
 
 - Add `actix_rt::ArbiterBuilder` to allow user to configure the thread spawned for the arbiter.
