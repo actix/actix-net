@@ -1,6 +1,7 @@
-use std::{io, net, sync::mpsc, thread};
+use std::{io, net, panic, sync::mpsc, thread};
 
 use actix_rt::{net::TcpStream, System};
+use futures_util::FutureExt as _;
 
 use crate::{Server, ServerBuilder, ServerHandle, ServerServiceFactory};
 
@@ -39,11 +40,23 @@ pub struct TestServerHandle {
 
 impl TestServer {
     /// Start new `TestServer` using application factory and default server config.
+    ///
+    /// Waits for service initialization to complete.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the server fails to start.
     pub fn start(factory: impl ServerServiceFactory<TcpStream>) -> TestServerHandle {
         Self::start_with_builder(Server::build(), factory)
     }
 
     /// Start new `TestServer` using application factory and server builder.
+    ///
+    /// Waits for all services to initialize.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the server fails to start.
     pub fn start_with_builder(
         server_builder: ServerBuilder,
         factory: impl ServerServiceFactory<TcpStream>,
@@ -56,19 +69,30 @@ impl TestServer {
             let local_addr = lst.local_addr().unwrap();
 
             System::new().block_on(async {
-                let server = server_builder
+                let mut server = server_builder
                     .listen("test", lst, factory)
                     .unwrap()
                     .workers(1)
                     .disable_signals()
                     .run();
 
+                // The first poll starts the workers and waits for service initialization.
+                if let Some(result) = (&mut server).now_or_never() {
+                    return result;
+                }
+
                 tx.send((server.handle(), local_addr)).unwrap();
                 server.await
             })
         });
 
-        let (server_handle, addr) = rx.recv().unwrap();
+        let Ok((server_handle, addr)) = rx.recv() else {
+            match thread_handle.join() {
+                Ok(Err(err)) => panic!("failed to start test server: {err}"),
+                Ok(Ok(())) => panic!("test server stopped during startup"),
+                Err(err) => panic::resume_unwind(err),
+            }
+        };
 
         let host = format!("{}", addr.ip());
         let port = addr.port();
@@ -151,9 +175,24 @@ impl Drop for TestServerHandle {
 
 #[cfg(test)]
 mod tests {
-    use actix_service::fn_service;
+    use actix_service::{boxed::BoxService, fn_factory, fn_service};
 
     use super::*;
+
+    #[test]
+    fn start_reports_service_init_failure() {
+        let result = panic::catch_unwind(|| {
+            TestServer::start(|| {
+                fn_factory(|| async { Err::<BoxService<TcpStream, (), ()>, ()>(()) })
+            })
+        });
+
+        let err = result.err().expect("start returned a handle");
+        assert_eq!(
+            err.downcast_ref::<String>().unwrap(),
+            "failed to start test server: Can not start server service 0"
+        );
+    }
 
     #[tokio::test]
     async fn connect_in_tokio_runtime() {

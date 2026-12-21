@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Preserve non-socket files when `ServerBuilder::bind_uds()` fails to bind to an existing path.
+- Report service initialization errors when starting a `TestServer` instead of panicking when its handle is dropped.
 
 ## 2.10.2
 
