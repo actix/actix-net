@@ -86,7 +86,12 @@ impl<T> Sender<T> {
         };
 
         shared.buffer.push_back(item);
-        shared.blocked_recv.wake();
+
+        if let Some(waker) = shared.blocked_recv.take() {
+            // The waker may poll the receiver immediately.
+            drop(shared);
+            waker.wake();
+        }
 
         Ok(())
     }
@@ -280,6 +285,39 @@ mod tests {
     static_assertions::assert_not_impl_all!(Receiver<()>: Send, Sync);
     static_assertions::assert_not_impl_all!(Sender<RefCell<()>>: Send, Sync);
     static_assertions::assert_not_impl_all!(Receiver<RefCell<()>>: Send, Sync);
+
+    #[test]
+    fn send_allows_inline_receiver_poll() {
+        use std::{cell::Cell, sync::Arc, task::Wake};
+
+        thread_local! {
+            static RECEIVER: RefCell<Option<Receiver<u8>>> = const { RefCell::new(None) };
+            static RECEIVED: Cell<Poll<Option<u8>>> = const { Cell::new(Poll::Pending) };
+        }
+
+        struct PollReceiver;
+
+        impl Wake for PollReceiver {
+            fn wake(self: Arc<Self>) {
+                RECEIVER.with_borrow_mut(|receiver| {
+                    let receiver = Pin::new(receiver.as_mut().unwrap());
+                    let mut cx = Context::from_waker(Waker::noop());
+
+                    RECEIVED.set(receiver.poll_next(&mut cx));
+                });
+            }
+        }
+
+        let (sender, mut receiver) = channel();
+        let waker = Waker::from(Arc::new(PollReceiver));
+        let mut cx = Context::from_waker(&waker);
+
+        assert_pending!(Pin::new(&mut receiver).poll_next(&mut cx));
+        RECEIVER.set(Some(receiver));
+
+        sender.send(7).unwrap();
+        assert_ready_eq!(RECEIVED.get(), Some(7));
+    }
 
     #[tokio::test]
     async fn test_mpsc() {
