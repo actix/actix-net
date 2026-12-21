@@ -29,6 +29,7 @@ update-readmes:
 # Downgrade dependencies necessary to run MSRV checks/tests.
 [private]
 downgrade-for-msrv:
+    cargo update -p tokio --precise 1.54.2 # next: 1.95
 
 msrv := ```
     cargo metadata --format-version=1 \
