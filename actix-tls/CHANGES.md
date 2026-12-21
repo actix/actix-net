@@ -6,6 +6,7 @@
 - Fix equality and hashing of `ConnectInfo::with_addr` so they match `ConnectInfo::new(request).set_addr(addr)` when the request includes a port.
 - Fix `ConnectInfo::set_port` to override explicit request ports and URI scheme defaults.
 - Resolve bracketed IPv6 literals directly without calling a custom DNS resolver.
+- Fix connections to bracketed IPv6 addresses in the Rustls 0.23 connector.
 - Minimum supported Rust version (MSRV) is now 1.89.
 
 ## 3.6.1
