@@ -6,6 +6,8 @@ use core::{
 };
 use std::rc::Rc;
 
+use smallvec::SmallVec;
+
 /// A counter that wakes waiting tasks when capacity becomes available.
 ///
 /// All clones share the count and capacity.
@@ -18,7 +20,7 @@ impl Counter {
         Counter(Rc::new(CounterInner {
             capacity,
             count: Cell::new(0),
-            waiters: RefCell::new(Vec::new()),
+            waiters: RefCell::new(SmallVec::new()),
         }))
     }
 
@@ -47,7 +49,7 @@ impl Counter {
 struct CounterInner {
     count: Cell<usize>,
     capacity: usize,
-    waiters: RefCell<Vec<task::Waker>>,
+    waiters: RefCell<SmallVec<[task::Waker; 1]>>,
 }
 
 impl CounterInner {
@@ -154,6 +156,8 @@ mod tests {
         let second_waker = Waker::from(second.clone());
 
         assert!(!counter.available(&Context::from_waker(&first_waker)));
+        assert!(!counter.0.waiters.borrow().spilled());
+
         assert!(!other.available(&Context::from_waker(&second_waker)));
         assert!(!counter.available(&Context::from_waker(&first_waker)));
 

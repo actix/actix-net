@@ -133,6 +133,7 @@ dependencies = [
  "actix-rt",
  "futures-util",
  "pin-project-lite",
+ "smallvec",
  "static_assertions",
 ]
 

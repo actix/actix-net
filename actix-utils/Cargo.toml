@@ -12,6 +12,7 @@ rust-version.workspace = true
 
 [dependencies]
 pin-project-lite = "0.2"
+smallvec = "1"
 
 [dev-dependencies]
 actix-rt = "2"
