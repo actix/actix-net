@@ -10,6 +10,7 @@ use std::{
 
 use actix_rt::{task::JoinError, Arbiter, System};
 use tokio::sync::oneshot;
+use tokio_util::future::FutureExt as _;
 
 #[cfg(feature = "net")]
 #[test]
@@ -33,7 +34,6 @@ fn tcp_read_ready_wakes_waiter() {
 
     use actix_rt::net::{ActixStream, TcpListener, TcpStream};
     use tokio::io::AsyncWriteExt as _;
-    use tokio_util::future::FutureExt as _;
 
     System::new().block_on(async {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -128,7 +128,10 @@ fn stop_targets_running_system() {
     for (runner, code) in [(&first, 7), (&second, 9)] {
         runner.block_on(async {
             System::current().stop_with_code(code);
-            let exit_code = actix_rt::time::timeout(Duration::from_secs(1), runner.stop_future())
+
+            let exit_code = runner
+                .stop_future()
+                .timeout(Duration::from_secs(1))
                 .await
                 .expect("system did not stop")
                 .unwrap();
