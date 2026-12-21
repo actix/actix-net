@@ -97,13 +97,19 @@ impl CounterInner {
 
 impl fmt::Debug for CounterInner {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            count,
+            capacity,
+            waiters,
+        } = self;
+
         // Release the borrow before the writer can call back into the counter.
-        let waiters = self.waiters.borrow().len();
+        let waiter_count = waiters.borrow().len();
 
         f.debug_struct("Counter")
-            .field("count", &self.count.get())
-            .field("capacity", &self.capacity)
-            .field("waiters", &waiters)
+            .field("count", &count.get())
+            .field("capacity", capacity)
+            .field("waiters", &waiter_count)
             .finish()
     }
 }
