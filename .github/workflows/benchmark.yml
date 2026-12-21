@@ -1,9 +1,22 @@
 name: Benchmark
 
 on:
+  pull_request:
+    paths:
+      - .github/workflows/benchmark.yml
+      - Cargo.toml
+      - bytestring/Cargo.toml
+      - bytestring/src/**
+      - bytestring/benches/**
   push:
     branches: [main]
-  pull_request:
+    paths:
+      - .github/workflows/benchmark.yml
+      - Cargo.toml
+      - bytestring/Cargo.toml
+      - bytestring/src/**
+      - bytestring/benches/**
+      - Cargo.lock
 
 permissions:
   contents: read
