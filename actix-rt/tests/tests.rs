@@ -134,6 +134,43 @@ fn into_parts_stop_future_resolves() {
 }
 
 #[test]
+fn arbiter_drops_last_system_handle() {
+    struct WaitForController(std::sync::mpsc::Sender<bool>, std::sync::mpsc::Receiver<()>);
+
+    impl Drop for WaitForController {
+        fn drop(&mut self) {
+            self.0.send(System::is_registered()).unwrap();
+            self.1.recv_timeout(Duration::from_secs(5)).unwrap();
+        }
+    }
+
+    let first = System::new();
+    let arbiter = Arbiter::new();
+
+    // Replace this thread's handle so the arbiter holds the last handle to the first system.
+    let _second = System::new();
+
+    // The runtime drops pending tasks after the arbiter sends its deregistration.
+    let (dropping_tx, dropping_rx) = channel();
+    let (resume_tx, resume_rx) = channel();
+    let guard = WaitForController(dropping_tx, resume_rx);
+
+    assert!(arbiter.spawn(async move {
+        let _guard = guard;
+        std::future::pending::<()>().await;
+    }));
+
+    assert!(arbiter.stop());
+
+    // Let the controller process deregistration and wait for the next command.
+    assert!(dropping_rx.recv_timeout(Duration::from_secs(5)).unwrap());
+    first.block_on(actix_rt::task::yield_now());
+    resume_tx.send(()).unwrap();
+
+    arbiter.join().unwrap();
+}
+
+#[test]
 fn join_another_arbiter() {
     let time = Duration::from_secs(1);
     let instant = Instant::now();

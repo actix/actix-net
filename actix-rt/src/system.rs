@@ -130,6 +130,11 @@ impl System {
         })
     }
 
+    /// Remove the system registered on the current thread.
+    pub(crate) fn clear_current() {
+        CURRENT.take();
+    }
+
     /// Numeric system identifier.
     ///
     /// Useful when using multiple Systems.
