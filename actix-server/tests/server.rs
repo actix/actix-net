@@ -192,9 +192,9 @@ fn plain_tokio_runtime() {
     h.join().unwrap().unwrap();
 }
 
-#[test]
+#[actix_rt::test]
 #[cfg(unix)]
-fn test_start() {
+async fn test_start() {
     use std::io::Read;
 
     use actix_codec::{BytesCodec, Framed};
@@ -232,8 +232,7 @@ fn test_start() {
     assert_eq!(buf, b"test"[..]);
 
     // pause
-    let _ = srv.pause();
-    thread::sleep(Duration::from_millis(200));
+    srv.pause().await;
     let mut conn = net::TcpStream::connect(addr).unwrap();
     conn.set_read_timeout(Some(Duration::from_millis(100)))
         .unwrap();

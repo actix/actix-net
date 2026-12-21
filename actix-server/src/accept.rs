@@ -209,6 +209,8 @@ impl Accept {
                             return;
                         }
                     }
+                    // This poll may also contain listener events from before the pause.
+                    _ if self.paused => continue,
                     _ => {
                         let token = usize::from(token);
                         self.accept(sockets, token);
@@ -254,7 +256,7 @@ impl Accept {
                     }
                 }
 
-                Some(WakerInterest::Pause) => {
+                Some(WakerInterest::Pause(tx)) => {
                     drop(guard);
 
                     if !self.paused {
@@ -262,6 +264,8 @@ impl Accept {
 
                         self.deregister_all(sockets);
                     }
+
+                    let _ = tx.send(());
                 }
 
                 Some(WakerInterest::Resume) => {

@@ -259,8 +259,7 @@ impl ServerInner {
     ) {
         match item {
             ServerCommand::Pause(tx) => {
-                self.waker_queue.wake(WakerInterest::Pause);
-                let _ = tx.send(());
+                self.waker_queue.wake(WakerInterest::Pause(tx));
             }
 
             ServerCommand::Resume(tx) => {
@@ -446,6 +445,52 @@ impl Drop for ServerInner {
 
             // The acceptor owns the listeners. Wait for it to release them.
             let _ = handle.join();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use actix_service::fn_service;
+    use futures_util::poll;
+    use tokio_test::assert_pending;
+    use tokio_util::time::FutureExt as _;
+
+    use super::*;
+    use crate::TestServer;
+
+    #[actix_rt::test]
+    async fn pause_waits_for_accept_thread() {
+        let (listener, _) = TestServer::unused_listener();
+        let builder = ServerBuilder::new()
+            .workers(1)
+            .disable_signals()
+            .listen("test", listener, || {
+                fn_service(|_| async { Ok::<_, ()>(()) })
+            })
+            .unwrap();
+        let handle = ServerHandle::new(builder.cmd_tx.clone());
+        let (mut server, mut commands) = ServerInner::run_sync(builder).unwrap();
+
+        // Hold the command in a separate queue until we check the pause future.
+        let poll = mio::Poll::new().unwrap();
+        let mut queue = WakerQueue::new(poll.registry()).unwrap();
+
+        // A second pause must also be acknowledged when the server is already paused.
+        for _ in 0..2 {
+            let mut pause = std::pin::pin!(handle.pause());
+            let cmd = commands.next().await.unwrap();
+
+            mem::swap(&mut server.waker_queue, &mut queue);
+            server.handle_cmd(cmd, &mut commands.cmd_rx).await;
+            mem::swap(&mut server.waker_queue, &mut queue);
+            assert_pending!(poll!(pause.as_mut()));
+
+            server.waker_queue.wake(queue.guard().pop_front().unwrap());
+            pause
+                .timeout(Duration::from_secs(5))
+                .await
+                .expect("the accept thread must acknowledge each pause");
         }
     }
 }
