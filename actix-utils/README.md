@@ -5,11 +5,11 @@
 <!-- prettier-ignore-start -->
 
 [![crates.io](https://img.shields.io/crates/v/actix-utils?label=latest)](https://crates.io/crates/actix-utils)
-[![Documentation](https://docs.rs/actix-utils/badge.svg?version=3.0.2)](https://docs.rs/actix-utils/3.0.2)
+[![Documentation](https://docs.rs/actix-utils/badge.svg?version=3.1.0)](https://docs.rs/actix-utils/3.1.0)
 ![Version](https://img.shields.io/badge/rustc-1.89+-ab6000.svg)
 ![MIT or Apache 2.0 licensed](https://img.shields.io/crates/l/actix-utils.svg)
 <br />
-[![Dependency Status](https://deps.rs/crate/actix-utils/3.0.2/status.svg)](https://deps.rs/crate/actix-utils/3.0.2)
+[![Dependency Status](https://deps.rs/crate/actix-utils/3.1.0/status.svg)](https://deps.rs/crate/actix-utils/3.1.0)
 ![Download](https://img.shields.io/crates/d/actix-utils.svg)
 [![Chat on Discord](https://img.shields.io/discord/771444961383153695?label=chat&logo=discord)](https://discord.gg/NWpN5mmg3x)
 
