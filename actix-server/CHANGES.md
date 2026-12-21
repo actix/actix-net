@@ -2,11 +2,13 @@
 
 ## Unreleased
 
+## 2.11.0
+
 - Allow `ServerHandle::stop(false)` to interrupt a graceful shutdown.
-- Preserve non-socket files when `ServerBuilder::bind_uds()` fails to bind to an existing path.
-- Report service initialization errors when starting a `TestServer` instead of panicking when its handle is dropped.
+- Ensure `ServerHandle::pause().await` completes only after the server stops accepting connections.
+- Prevent `ServerBuilder::bind_uds()` from deleting non-socket files.
+- Panic on service initialization failure at `TestServer` startup instead of when its handle is dropped.
 - Return a startup error if a service factory panics while another worker is still starting.
-- Fix `ServerHandle::pause().await` returning before the server stops accepting connections.
 
 ## 2.10.2
 
