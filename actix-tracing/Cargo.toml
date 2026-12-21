@@ -1,6 +1,6 @@
 [package]
 name = "actix-tracing"
-version = "0.1.0"
+version = "0.2.0"
 authors = ["Rajasekharan Vengalil <avranju@gmail.com>"]
 description = "Support for tokio tracing with Actix services"
 keywords = ["network", "framework", "tracing"]
