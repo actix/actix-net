@@ -2,11 +2,13 @@
 
 ## Unreleased
 
-- Fix `ActixStream::poll_read_ready` so it wakes the waiting task when a TCP stream becomes readable.
-- Fix `ArbiterBuilder::try_build()` to return an `InvalidInput` error instead of panicking when the thread name contains a NUL byte.
-- Run functions queued by `Arbiter::spawn_fn` and `ArbiterHandle::spawn_fn` before processing a subsequent stop command.
+## 2.16.1
+
+- Run functions queued by `Arbiter::spawn_fn()` and `ArbiterHandle::spawn_fn()` before processing a subsequent stop command.
+- Prevent panic during `ArbiterBuilder::try_build()` when the thread name contains a NUL byte.
 - Fix a crash when an arbiter drops the last system handle during thread shutdown.
 - Fix `System::current()` and `Arbiter::current()` when multiple systems run on the same thread.
+- Fix `ActixStream::poll_read_ready()` so it wakes the waiting task when a TCP stream becomes readable.
 
 ## 2.16.0
 
