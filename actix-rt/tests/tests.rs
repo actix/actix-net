@@ -232,6 +232,29 @@ fn arbiter_spawn_fn_runs() {
 }
 
 #[test]
+fn arbiter_spawn_fn_before_stop_runs() {
+    let _sys = System::new();
+    let arbiter = Arbiter::new();
+    let (tx, rx) = channel();
+
+    // Queue both commands before the arbiter can process either of them.
+    let (started_tx, started_rx) = channel();
+    let (resume_tx, resume_rx) = channel();
+    assert!(arbiter.spawn(async move {
+        started_tx.send(()).unwrap();
+        resume_rx.recv().unwrap();
+    }));
+    started_rx.recv().unwrap();
+
+    assert!(arbiter.spawn_fn(move || tx.send(42).unwrap()));
+    assert!(arbiter.stop());
+    resume_tx.send(()).unwrap();
+    arbiter.join().unwrap();
+
+    assert_eq!(rx.try_recv(), Ok(42));
+}
+
+#[test]
 fn arbiter_handle_spawn_fn_runs() {
     let sys = System::new();
 
