@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed `LinesCodec` skipping delimiters after a length error when the caller discarded the overlong line.
+
 ## 0.5.6
 
 - The `Framed::new()` constructor no longer allocates buffers upfront.
