@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Require `Fn` for `ServiceExt::map` and `ServiceFactoryExt::map`.
+  Closures that directly mutate captured variables no longer compile. To share state across calls, borrow a `Cell` or capture a shared pointer.
+  If a generic wrapper forwards the mapper, change its bound from `FnMut` to `Fn`.
 - Fix `TransformExt::map_init_err` for middleware that wraps a service of a different type.
   `actix-service` now implements `TransformExt<S, Req>` for every `T: Transform<S, Req>`.
   If you get error E0119, remove your manual `TransformExt` implementation and keep your `Transform` implementation.

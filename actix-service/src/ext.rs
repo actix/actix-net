@@ -8,19 +8,45 @@ use crate::{
 
 /// An extension trait for [`Service`]s that provides a variety of convenient adapters.
 pub trait ServiceExt<Req>: Service<Req> {
-    /// Map this service's output to a different type, returning a new service
-    /// of the resulting type.
+    /// Map each successful response to a new value.
     ///
-    /// This function is similar to the `Option::map` or `Iterator::map` where
-    /// it will change the type of the underlying service.
+    /// Each call clones the mapper. To keep state across calls, borrow a
+    /// [`Cell`](core::cell::Cell) or capture a shared pointer to the state.
     ///
-    /// Note that this function consumes the receiving service and returns a
-    /// wrapped version of it, similar to the existing `map` methods in the
-    /// standard library.
+    /// ```
+    /// use std::cell::Cell;
+    /// use actix_service::{fn_service, Service, ServiceExt};
+    ///
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() {
+    /// let count = Cell::new(0);
+    /// let service = fn_service(|()| async { Ok::<_, ()>(()) }).map(|()| {
+    ///     count.set(count.get() + 1);
+    ///     count.get()
+    /// });
+    ///
+    /// assert_eq!(service.call(()).await, Ok(1));
+    /// assert_eq!(service.call(()).await, Ok(2));
+    /// # }
+    /// ```
+    ///
+    /// The mapper must implement `Fn`. A closure that directly modifies a
+    /// captured variable requires `FnMut` and fails to compile here.
+    ///
+    /// ```compile_fail,E0594
+    /// use actix_service::{fn_service, ServiceExt};
+    ///
+    /// let service = fn_service(|()| async { Ok::<_, ()>(()) });
+    /// let mut count = 0;
+    /// let _ = service.map(move |()| {
+    ///     count += 1;
+    ///     count
+    /// });
+    /// ```
     fn map<F, R>(self, f: F) -> Map<Self, F, Req, R>
     where
         Self: Sized,
-        F: FnMut(Self::Response) -> R,
+        F: Fn(Self::Response) -> R,
     {
         Map::new(self, f)
     }
@@ -62,12 +88,26 @@ impl<S, Req> ServiceExt<Req> for S where S: Service<Req> {}
 
 /// An extension trait for [`ServiceFactory`]s that provides a variety of convenient adapters.
 pub trait ServiceFactoryExt<Req>: ServiceFactory<Req> {
-    /// Map this service's output to a different type, returning a new service
-    /// of the resulting type.
+    /// Map successful responses from each service this factory creates.
+    ///
+    /// The factory clones the mapper for each service. Each service then
+    /// clones it for each call, as in [`ServiceExt::map`].
+    ///
+    /// ```compile_fail,E0594
+    /// use actix_service::{ServiceFactory, ServiceFactoryExt};
+    ///
+    /// fn with_counter(factory: impl ServiceFactory<()>) {
+    ///     let mut count = 0;
+    ///     let _ = factory.map(move |_| {
+    ///         count += 1;
+    ///         count
+    ///     });
+    /// }
+    /// ```
     fn map<F, R>(self, f: F) -> crate::map::MapServiceFactory<Self, F, Req, R>
     where
         Self: Sized,
-        F: FnMut(Self::Response) -> R + Clone,
+        F: Fn(Self::Response) -> R + Clone,
     {
         crate::map::MapServiceFactory::new(self, f)
     }
