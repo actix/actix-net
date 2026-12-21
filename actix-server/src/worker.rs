@@ -3,7 +3,8 @@ use std::{
     future::Future,
     io, mem,
     num::NonZeroUsize,
-    pin::{pin, Pin},
+    panic::AssertUnwindSafe,
+    pin::Pin,
     rc::Rc,
     sync::{
         atomic::{AtomicUsize, Ordering},
@@ -19,6 +20,7 @@ use actix_rt::{
     Arbiter, ArbiterHandle, System,
 };
 use futures_core::{future::LocalBoxFuture, ready};
+use futures_util::FutureExt as _;
 use tokio::{
     runtime::{Builder, LocalOptions},
     sync::{
@@ -733,7 +735,7 @@ async fn create_services(
     factories: &[Box<dyn InternalServiceFactory>],
     stop_rx: &mut UnboundedReceiver<Stop>,
 ) -> Option<io::Result<Vec<(usize, usize, BoxedServerService)>>> {
-    let mut create_fut = pin!(async {
+    let create_fut = async {
         let mut services = Vec::new();
 
         for (idx, factory) in factories.iter().enumerate() {
@@ -750,7 +752,7 @@ async fn create_services(
         }
 
         Ok(services)
-    });
+    };
 
     tokio::select! {
         // A stop request cancels service creation; the stop channel is checked here because the
@@ -760,9 +762,12 @@ async fn create_services(
             None
         }
 
-
-        // Service creation finished (either successfully or with an error).
-        created = create_fut.as_mut() => Some(created)
+        // Report a panic even if another worker still holds the startup channel open.
+        // The worker drops its factories and services on failure and never polls them again.
+        created = AssertUnwindSafe(create_fut).catch_unwind() => Some(match created {
+            Ok(result) => result,
+            Err(_) => Err(io::Error::other("A worker exited during startup")),
+        }),
     }
 }
 

@@ -95,8 +95,7 @@ impl Accept {
             })
             .unzip();
 
-        // keep only the workers' senders, so a worker that dies without reporting disconnects
-        // the channel instead of leaving `recv` waiting forever
+        // Disconnect the channel once all workers have dropped their senders.
         drop(startup_tx);
 
         // receive the startup reports as they arrive, so one worker's error is returned without

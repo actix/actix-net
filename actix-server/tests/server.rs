@@ -828,6 +828,11 @@ fn workers_create_services_in_parallel() {
 /// creation is still pending, and that every worker then stops: the pending factory future is
 /// dropped and the created services are dropped with the workers holding them.
 fn startup_fails_on_first_worker_error(run_server: fn(Server) -> io::Result<()>) {
+    check_startup_failure(run_server, false);
+    check_startup_failure(run_server, true);
+}
+
+fn check_startup_failure(run_server: fn(Server) -> io::Result<()>, panic_on_failure: bool) {
     let (lst, _addr) = TestServer::unused_listener();
 
     // clones are held by the worker factories, the pending factory future, and the server
@@ -846,8 +851,7 @@ fn startup_fails_on_first_worker_error(run_server: fn(Server) -> io::Result<()>)
                 let arrivals = arrivals.clone();
                 fn_factory(move || {
                     let guard = guard.clone();
-                    // the first worker to arrive stays pending, the second creates its service,
-                    // the third fails
+                    // The first worker stays pending, the second succeeds, and the third fails.
                     let role = arrivals.fetch_add(1, Ordering::SeqCst);
                     async move {
                         match role {
@@ -856,6 +860,7 @@ fn startup_fails_on_first_worker_error(run_server: fn(Server) -> io::Result<()>)
                                 pending().await
                             }
                             1 => Ok(fn_service(|_: TcpStream| async { Ok::<_, ()>(()) })),
+                            _ if panic_on_failure => panic!("service factory panicked"),
                             _ => Err(()),
                         }
                     }
@@ -874,10 +879,12 @@ fn startup_fails_on_first_worker_error(run_server: fn(Server) -> io::Result<()>)
     let res = res_rx
         .recv_timeout(Duration::from_secs(5))
         .expect("Server should return the error without waiting for the pending worker");
-    assert_eq!(
-        res.unwrap_err().to_string(),
+    let expected = if panic_on_failure {
+        "A worker exited during startup"
+    } else {
         "Can not start server service 0"
-    );
+    };
+    assert_eq!(res.unwrap_err().to_string(), expected);
 
     let deadline = Instant::now() + Duration::from_secs(5);
     while Arc::strong_count(&guard) > 1 {
