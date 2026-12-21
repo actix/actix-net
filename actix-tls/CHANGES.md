@@ -9,6 +9,7 @@
 - Fix connections to bracketed IPv6 addresses in the Rustls 0.23 connector.
 - Fix a panic in `native_roots_cert_store()` when Rustls 0.20 or 0.21 cannot parse a root certificate. The function now returns an `InvalidData` error.
 - Minimum supported Rust version (MSRV) is now 1.89.
+- Return an error instead of panicking when Rustls 0.22 or 0.23 rejects a native root certificate.
 
 ## 3.6.1
 
