@@ -101,6 +101,8 @@ pub fn system_dns_resolver() -> io::Result<IpAddr> {
     target_os = "windows",
 ))]
 fn usable_address(address: IpAddr) -> bool {
+    let address = address.to_canonical();
+
     if address.is_unspecified() || address.is_multicast() {
         return false;
     }

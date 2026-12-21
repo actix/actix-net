@@ -85,6 +85,9 @@ mod tests {
             nameserver 224.0.0.53
             nameserver ff02::1
             nameserver 255.255.255.255
+            nameserver ::ffff:0.0.0.0
+            nameserver ::ffff:255.255.255.255
+            nameserver ::ffff:224.0.0.53
             nameserver fe80::53%eth0
             nameserver fe80::53
             nameserver 192.0.2.53; comment

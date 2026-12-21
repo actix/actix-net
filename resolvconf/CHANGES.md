@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Skip IPv4-mapped IPv6 DNS servers when the IPv4 address is unspecified, broadcast, or multicast.
+
 ## 0.1.2
 
 - Add BSD support.
