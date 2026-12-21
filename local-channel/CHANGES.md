@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix a panic when a debug writer sends on the channel while formatting `mpsc::Sender` or `mpsc::Receiver`. Both endpoints now omit queued messages from debug output and no longer require `T: Debug`.
+
 ## 0.1.7
 
 - Add inline hints to the MPSC send and receive methods.

@@ -33,19 +33,42 @@ pub fn channel<T>() -> (Sender<T>, Receiver<T>) {
     (sender, receiver)
 }
 
-#[derive(Debug)]
 struct Shared<T> {
     buffer: VecDeque<T>,
     blocked_recv: LocalWaker,
     has_receiver: bool,
 }
 
+fn fmt_channel<T>(
+    name: &str,
+    shared: &RefCell<Shared<T>>,
+    f: &mut fmt::Formatter<'_>,
+) -> fmt::Result {
+    // A writer or a message's Debug implementation can send on this channel.
+    let state = shared
+        .try_borrow()
+        .map(|shared| (shared.buffer.len(), !shared.has_receiver));
+
+    let mut debug = f.debug_struct(name);
+    if let Ok((len, closed)) = state {
+        debug.field("len", &len).field("closed", &closed);
+    }
+
+    debug.finish_non_exhaustive()
+}
+
 /// The transmission end of a channel.
 ///
 /// This is created by the `channel` function.
-#[derive(Debug)]
 pub struct Sender<T> {
     shared: Rc<RefCell<Shared<T>>>,
+}
+
+impl<T> fmt::Debug for Sender<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { shared } = self;
+        fmt_channel("Sender", shared, f)
+    }
 }
 
 impl<T> Unpin for Sender<T> {}
@@ -123,9 +146,15 @@ impl<T> Drop for Sender<T> {
 /// The receiving end of a channel which implements the `Stream` trait.
 ///
 /// This is created by the [`channel`] function.
-#[derive(Debug)]
 pub struct Receiver<T> {
     shared: Rc<RefCell<Shared<T>>>,
+}
+
+impl<T> fmt::Debug for Receiver<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { shared } = self;
+        fmt_channel("Receiver", shared, f)
+    }
 }
 
 impl<T> Receiver<T> {
@@ -369,5 +398,69 @@ mod tests {
         drop(sender);
         drop(sender_clone);
         assert_ready_eq!(receiver.as_mut().poll_next(&mut cx), None);
+    }
+
+    #[test]
+    fn debug_does_not_format_queued_messages() {
+        use std::rc::Weak;
+
+        struct Message(Weak<Sender<Message>>);
+
+        impl fmt::Debug for Message {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                if let Some(sender) = self.0.upgrade() {
+                    sender.send(Message(Weak::new())).unwrap();
+                }
+
+                f.write_str("Message")
+            }
+        }
+
+        let (sender, receiver) = channel();
+        let sender = Rc::new(sender);
+        sender.send(Message(Rc::downgrade(&sender))).unwrap();
+
+        let _ = format!("{sender:?}");
+        let _ = format!("{receiver:?}");
+
+        assert_eq!(sender.shared.borrow().buffer.len(), 1);
+    }
+
+    #[test]
+    fn debug_writer_can_send_on_the_same_channel() {
+        use std::fmt::Write as _;
+
+        struct Writer<'a>(&'a Sender<()>);
+
+        impl fmt::Write for Writer<'_> {
+            fn write_str(&mut self, _: &str) -> fmt::Result {
+                self.0.send(()).unwrap();
+                Ok(())
+            }
+        }
+
+        let (sender, receiver) = channel();
+        let mut writer = Writer(&sender);
+
+        write!(writer, "{receiver:?}").unwrap();
+        write!(writer, "{sender:?}").unwrap();
+
+        assert!(!sender.shared.borrow().buffer.is_empty());
+    }
+
+    #[test]
+    fn debug_omits_unavailable_channel_state() {
+        struct Message;
+
+        let (mut sender, receiver) = channel();
+        sender.send(Message).unwrap();
+        assert!(format!("{sender:?}").contains("len: 1"));
+
+        sender.close();
+        assert!(format!("{receiver:?}").contains("closed: true"));
+
+        let _borrow = sender.shared.borrow_mut();
+        assert_eq!(format!("{sender:?}"), "Sender { .. }");
+        assert_eq!(format!("{receiver:?}"), "Receiver { .. }");
     }
 }
