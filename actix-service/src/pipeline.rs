@@ -105,7 +105,7 @@ where
     pub fn map<F, R>(self, f: F) -> Pipeline<Map<S, F, Req, R>, Req>
     where
         Self: Sized,
-        F: FnMut(S::Response) -> R,
+        F: Fn(S::Response) -> R,
     {
         Pipeline {
             service: Map::new(self.service, f),
@@ -245,7 +245,7 @@ where
     pub fn map<F, R>(self, f: F) -> PipelineFactory<MapServiceFactory<SF, F, Req, R>, Req>
     where
         Self: Sized,
-        F: FnMut(SF::Response) -> R + Clone,
+        F: Fn(SF::Response) -> R + Clone,
     {
         PipelineFactory {
             factory: MapServiceFactory::new(self.factory, f),

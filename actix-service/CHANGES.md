@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Fix `ServiceExt::map` so the closure keeps its state across calls and service clones. Each service created by `ServiceFactoryExt::map` gets its own clone of the closure.
+- Require `Fn` instead of `FnMut` in `ServiceExt::map` and `ServiceFactoryExt::map`.
+  Each call clones the mapper. To keep state across calls, capture a reference to shared state.
 - Fix `TransformExt::map_init_err` for middleware that wraps a service of a different type.
   `actix-service` now implements `TransformExt<S, Req>` for every `T: Transform<S, Req>`.
   If you get error E0119, remove your manual `TransformExt` implementation and keep your `Transform` implementation.

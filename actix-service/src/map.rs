@@ -1,12 +1,10 @@
-use alloc::{boxed::Box, sync::Arc};
 use core::{
     future::Future,
     marker::PhantomData,
     pin::Pin,
-    task::{ready, Context, Poll},
+    task::{Context, Poll},
 };
 
-use async_lock::{futures::LockArc, Mutex};
 use pin_project_lite::pin_project;
 
 use super::{Service, ServiceFactory};
@@ -16,7 +14,7 @@ use super::{Service, ServiceFactory};
 /// This is created by the `ServiceExt::map` method.
 pub struct Map<A, F, Req, Res> {
     service: A,
-    f: Arc<Mutex<F>>,
+    f: F,
     _t: PhantomData<fn(Req) -> Res>,
 }
 
@@ -25,11 +23,11 @@ impl<A, F, Req, Res> Map<A, F, Req, Res> {
     pub(crate) fn new(service: A, f: F) -> Self
     where
         A: Service<Req>,
-        F: FnMut(A::Response) -> Res,
+        F: Fn(A::Response) -> Res,
     {
         Self {
             service,
-            f: Arc::new(Mutex::new(f)),
+            f,
             _t: PhantomData,
         }
     }
@@ -38,11 +36,12 @@ impl<A, F, Req, Res> Map<A, F, Req, Res> {
 impl<A, F, Req, Res> Clone for Map<A, F, Req, Res>
 where
     A: Clone,
+    F: Clone,
 {
     fn clone(&self) -> Self {
         Map {
             service: self.service.clone(),
-            f: Arc::clone(&self.f),
+            f: self.f.clone(),
             _t: PhantomData,
         }
     }
@@ -51,7 +50,7 @@ where
 impl<A, F, Req, Res> Service<Req> for Map<A, F, Req, Res>
 where
     A: Service<Req>,
-    F: FnMut(A::Response) -> Res,
+    F: Fn(A::Response) -> Res + Clone,
 {
     type Response = Res;
     type Error = A::Error;
@@ -60,11 +59,7 @@ where
     crate::forward_ready!(service);
 
     fn call(&self, req: Req) -> Self::Future {
-        MapFuture {
-            f: Arc::clone(&self.f),
-            fut: self.service.call(req),
-            waiting: None,
-        }
+        MapFuture::new(self.service.call(req), self.f.clone())
     }
 }
 
@@ -72,45 +67,38 @@ pin_project! {
     pub struct MapFuture<A, F, Req, Res>
     where
         A: Service<Req>,
-        F: FnMut(A::Response) -> Res,
+        F: Fn(A::Response) -> Res,
     {
-        f: Arc<Mutex<F>>,
+        f: F,
         #[pin]
         fut: A::Future,
-        waiting: Option<(Pin<Box<LockArc<F>>>, A::Response)>,
+    }
+}
+
+impl<A, F, Req, Res> MapFuture<A, F, Req, Res>
+where
+    A: Service<Req>,
+    F: Fn(A::Response) -> Res,
+{
+    fn new(fut: A::Future, f: F) -> Self {
+        MapFuture { f, fut }
     }
 }
 
 impl<A, F, Req, Res> Future for MapFuture<A, F, Req, Res>
 where
     A: Service<Req>,
-    F: FnMut(A::Response) -> Res,
+    F: Fn(A::Response) -> Res,
 {
     type Output = Result<Res, A::Error>;
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let this = self.project();
 
-        let (mut lock, resp) = match this.waiting.take() {
-            Some(waiting) => waiting,
-            None => {
-                let resp = ready!(this.fut.poll(cx))?;
-
-                if let Some(mut f) = this.f.try_lock() {
-                    return Poll::Ready(Ok(f(resp)));
-                }
-
-                // Only allocate a waiter if another response is being mapped.
-                (Box::pin(this.f.lock_arc()), resp)
-            }
-        };
-
-        match lock.as_mut().poll(cx) {
-            Poll::Ready(mut f) => Poll::Ready(Ok(f(resp))),
-            Poll::Pending => {
-                *this.waiting = Some((lock, resp));
-                Poll::Pending
-            }
+        match this.fut.poll(cx) {
+            Poll::Ready(Ok(resp)) => Poll::Ready(Ok((this.f)(resp))),
+            Poll::Ready(Err(err)) => Poll::Ready(Err(err)),
+            Poll::Pending => Poll::Pending,
         }
     }
 }
@@ -127,7 +115,7 @@ impl<A, F, Req, Res> MapServiceFactory<A, F, Req, Res> {
     pub(crate) fn new(a: A, f: F) -> Self
     where
         A: ServiceFactory<Req>,
-        F: FnMut(A::Response) -> Res,
+        F: Fn(A::Response) -> Res,
     {
         Self {
             a,
@@ -154,7 +142,7 @@ where
 impl<A, F, Req, Res> ServiceFactory<Req> for MapServiceFactory<A, F, Req, Res>
 where
     A: ServiceFactory<Req>,
-    F: FnMut(A::Response) -> Res + Clone,
+    F: Fn(A::Response) -> Res + Clone,
 {
     type Response = Res;
     type Error = A::Error;
@@ -173,7 +161,7 @@ pin_project! {
     pub struct MapServiceFuture<A, F, Req, Res>
     where
         A: ServiceFactory<Req>,
-        F: FnMut(A::Response) -> Res,
+        F: Fn(A::Response) -> Res,
     {
         #[pin]
         fut: A::Future,
@@ -184,7 +172,7 @@ pin_project! {
 impl<A, F, Req, Res> MapServiceFuture<A, F, Req, Res>
 where
     A: ServiceFactory<Req>,
-    F: FnMut(A::Response) -> Res,
+    F: Fn(A::Response) -> Res,
 {
     fn new(fut: A::Future, f: F) -> Self {
         MapServiceFuture { f: Some(f), fut }
@@ -194,7 +182,7 @@ where
 impl<A, F, Req, Res> Future for MapServiceFuture<A, F, Req, Res>
 where
     A: ServiceFactory<Req>,
-    F: FnMut(A::Response) -> Res,
+    F: Fn(A::Response) -> Res,
 {
     type Output = Result<Map<A::Service, F, Req, Res>, A::InitError>;
 
@@ -248,45 +236,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn map_preserves_closure_state() {
-        let echo = fn_service(|x: u32| ready(Ok::<_, ()>(x)));
-        let mut count = 0;
-        let srv = ServiceExt::map(echo, move |x| {
-            count += 1;
-            (count, x)
-        });
+    async fn map_future_is_send_with_non_send_response() {
+        use alloc::rc::Rc;
 
-        assert_eq!(srv.call(10).await, Ok((1, 10)));
-        assert_eq!(srv.call(20).await, Ok((2, 20)));
-        assert_eq!(srv.call(30).await, Ok((3, 30)));
-        assert_eq!(srv.clone().call(40).await, Ok((4, 40)));
+        fn assert_send<T: Send>(_: &T) {}
+
+        let srv = fn_service(|()| async { Ok::<_, ()>(Rc::new(42)) });
+        let call = ServiceExt::map(srv, |value| *value).call(());
+
+        assert_send(&call);
+        assert_eq!(call.await, Ok(42));
     }
 
     #[tokio::test]
-    async fn map_waits_without_polling_a_completed_response_again() {
-        let srv = Srv.map(|_| "ok");
-        let guard = srv.f.lock().await;
-        let mut call = srv.call(());
-
-        assert!(lazy(|cx| Pin::new(&mut call).poll(cx)).await.is_pending());
-
-        drop(guard);
-        assert_eq!(call.await, Ok("ok"));
-    }
-
-    #[tokio::test]
-    async fn map_clones_closure_per_service() {
-        let mut count = 0;
-        let factory = (|| ready(Ok::<_, ()>(Srv))).into_factory().map(move |_| {
-            count += 1;
-            count
-        });
-
-        let first = factory.new_service(&()).await.unwrap();
-        let second = factory.new_service(&()).await.unwrap();
-
-        assert_eq!(first.call(()).await, Ok(1));
-        assert_eq!(first.call(()).await, Ok(2));
-        assert_eq!(second.call(()).await, Ok(1));
+    async fn test_new_service() {
+        let new_srv = (|| ready(Ok::<_, ()>(Srv))).into_factory().map(|_| "ok");
+        let srv = new_srv.new_service(&()).await.unwrap();
+        let res = srv.call(()).await;
+        assert!(res.is_ok());
+        assert_eq!(res.unwrap(), ("ok"));
     }
 }
