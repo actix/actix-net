@@ -10,6 +10,7 @@ use std::{
 
 use actix_rt::{task::JoinError, Arbiter, System};
 use tokio::sync::oneshot;
+use tokio_util::future::FutureExt as _;
 
 #[cfg(feature = "net")]
 #[test]
@@ -33,7 +34,6 @@ fn tcp_read_ready_wakes_waiter() {
 
     use actix_rt::net::{ActixStream, TcpListener, TcpStream};
     use tokio::io::AsyncWriteExt as _;
-    use tokio_util::future::FutureExt as _;
 
     System::new().block_on(async {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -97,6 +97,48 @@ fn await_for_timer() {
         instant.elapsed() >= time,
         "Block on should poll awaited future to completion"
     );
+}
+
+#[test]
+fn block_on_uses_own_system() {
+    let first = System::new();
+    let first_id = first.block_on(async { System::current().id() });
+
+    let second = System::new();
+    let second_id = second.block_on(async { System::current().id() });
+    assert_ne!(first_id, second_id);
+
+    let arbiter = first.block_on(async {
+        assert_eq!(System::current().id(), first_id);
+        assert_eq!(System::try_current().unwrap().id(), first_id);
+        Arbiter::current()
+    });
+
+    drop(first);
+    assert!(!arbiter.alive());
+    assert!(Arbiter::current().alive());
+    assert_eq!(System::current().id(), second_id);
+}
+
+#[test]
+fn stop_targets_running_system() {
+    let first = System::new();
+    let second = System::new();
+
+    for (runner, code) in [(&first, 7), (&second, 9)] {
+        runner.block_on(async {
+            System::current().stop_with_code(code);
+
+            let exit_code = runner
+                .stop_future()
+                .timeout(Duration::from_secs(1))
+                .await
+                .expect("system did not stop")
+                .unwrap();
+
+            assert_eq!(exit_code, code);
+        });
+    }
 }
 
 #[test]

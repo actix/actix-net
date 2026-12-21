@@ -6,6 +6,7 @@
 - Fix `ArbiterBuilder::try_build()` to return an `InvalidInput` error instead of panicking when the thread name contains a NUL byte.
 - Run functions queued by `Arbiter::spawn_fn` and `ArbiterHandle::spawn_fn` before processing a subsequent stop command.
 - Fix a crash when an arbiter drops the last system handle during thread shutdown.
+- Fix `System::current()` and `Arbiter::current()` when multiple systems run on the same thread.
 
 ## 2.16.0
 

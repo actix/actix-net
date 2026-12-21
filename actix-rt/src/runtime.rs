@@ -17,6 +17,7 @@ enum RuntimeInner {
 pub struct Runtime {
     local: LocalSet,
     rt: RuntimeInner,
+    pub(crate) system: Option<crate::System>,
 }
 
 pub(crate) fn default_tokio_runtime() -> io::Result<tokio::runtime::Runtime> {
@@ -31,10 +32,7 @@ impl Runtime {
     pub fn new() -> io::Result<Self> {
         let rt = default_tokio_runtime()?;
 
-        Ok(Runtime {
-            rt: RuntimeInner::Owned(rt),
-            local: LocalSet::new(),
-        })
+        Ok(rt.into())
     }
 
     fn tokio_runtime_ref(&self) -> &tokio::runtime::Runtime {
@@ -149,6 +147,9 @@ impl Runtime {
     where
         F: Future,
     {
+        // A thread can drive more than one system, including after SystemRunner::into_parts.
+        let _guard = self.system.as_ref().map(crate::System::enter);
+
         self.local.block_on(self.tokio_runtime_ref(), f)
     }
 }
@@ -158,6 +159,7 @@ impl From<tokio::runtime::Runtime> for Runtime {
         Self {
             local: LocalSet::new(),
             rt: RuntimeInner::Owned(rt),
+            system: None,
         }
     }
 }
@@ -167,6 +169,7 @@ impl From<Arc<tokio::runtime::Runtime>> for Runtime {
         Self {
             local: LocalSet::new(),
             rt: RuntimeInner::Shared(rt),
+            system: None,
         }
     }
 }
@@ -176,6 +179,7 @@ impl From<&'static tokio::runtime::Runtime> for Runtime {
         Self {
             local: LocalSet::new(),
             rt: RuntimeInner::Static(rt),
+            system: None,
         }
     }
 }
