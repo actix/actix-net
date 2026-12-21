@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix a panic when dropping an MPSC receiver with a queued message that holds a sender for the same channel.
+
 ## 0.1.8
 
 - Prevent a potential panic in the `Debug` implementation.

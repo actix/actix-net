@@ -5,6 +5,7 @@ use core::{
     cell::RefCell,
     fmt,
     future::poll_fn,
+    mem,
     pin::Pin,
     task::{Context, Poll},
 };
@@ -229,9 +230,14 @@ impl<T> Stream for Receiver<T> {
 
 impl<T> Drop for Receiver<T> {
     fn drop(&mut self) {
-        let mut shared = self.shared.borrow_mut();
-        shared.buffer.clear();
-        shared.has_receiver = false;
+        let buffer = {
+            let mut shared = self.shared.borrow_mut();
+            shared.has_receiver = false;
+            mem::take(&mut shared.buffer)
+        };
+
+        // A queued message can drop a sender that borrows the same channel.
+        drop(buffer);
     }
 }
 
@@ -307,6 +313,25 @@ mod tests {
         tx.close();
         assert!(tx.send("test").is_err());
         assert!(tx2.send("test").is_err());
+    }
+
+    #[test]
+    fn drop_receiver_with_queued_sender() {
+        struct Message {
+            _sender: Sender<Message>,
+        }
+
+        let (tx, rx) = channel();
+        let message = || Message {
+            _sender: tx.clone(),
+        };
+
+        tx.send(message()).unwrap();
+
+        drop(rx);
+
+        assert_eq!(Rc::strong_count(&tx.shared), 1);
+        assert!(tx.send(message()).is_err());
     }
 
     #[tokio::test]
