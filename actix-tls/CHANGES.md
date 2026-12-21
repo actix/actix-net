@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix equality and hashing of `ConnectInfo::with_addr` so they match `ConnectInfo::new(request).set_addr(addr)` when the request includes a port.
 - Minimum supported Rust version (MSRV) is now 1.89.
 
 ## 3.6.1

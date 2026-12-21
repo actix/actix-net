@@ -42,12 +42,7 @@ impl<R: Host> ConnectInfo<R> {
     /// Since socket address is known, [`Connector`](super::Connector) will skip the DNS
     /// resolution step.
     pub fn with_addr(request: R, addr: SocketAddr) -> ConnectInfo<R> {
-        ConnectInfo {
-            request,
-            port: 0,
-            addr: ConnectAddrs::One(addr),
-            local_addr: None,
-        }
+        Self::new(request).set_addr(addr)
     }
 
     /// Set connection port.
@@ -181,7 +176,10 @@ impl<R: Host> fmt::Display for ConnectInfo<R> {
 
 #[cfg(test)]
 mod tests {
-    use std::net::Ipv4Addr;
+    use std::{
+        hash::{BuildHasher as _, RandomState},
+        net::Ipv4Addr,
+    };
 
     use super::*;
 
@@ -230,6 +228,20 @@ mod tests {
     fn request_ref() {
         let conn = ConnectInfo::new("hello");
         assert_eq!(conn.request(), &"hello")
+    }
+
+    #[test]
+    fn with_addr_matches_new_set_addr() {
+        let addr = SocketAddr::from(([127, 0, 0, 1], 4242));
+        let hasher = RandomState::new();
+
+        for request in ["example.com", "example.com:80"] {
+            let direct = ConnectInfo::with_addr(request, addr);
+            let chained = ConnectInfo::new(request).set_addr(addr);
+
+            assert_eq!(direct, chained);
+            assert_eq!(hasher.hash_one(&direct), hasher.hash_one(&chained));
+        }
     }
 
     #[test]
