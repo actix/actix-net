@@ -43,10 +43,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Free Disk Space
-        if: runner.os == 'Linux'
-        run: ./scripts/free-disk-space.sh
-
       - name: Setup mold linker
         if: runner.os == 'Linux'
         uses: rui314/setup-mold@main
@@ -69,10 +65,10 @@ jobs:
         with:
           toolchain: ${{ matrix.version }}
 
-      - name: Install just, cargo-hack, cargo-nextest, cargo-ci-cache-clean
+      - name: Install just, cargo-hack, cargo-nextest
         uses: taiki-e/install-action@v2.91.3
         with:
-          tool: just,cargo-hack,cargo-nextest,cargo-ci-cache-clean
+          tool: just,cargo-hack,cargo-nextest
 
       - name: check lib
         if: runner.os != 'Linux'
@@ -90,9 +86,6 @@ jobs:
 
       - name: tests
         run: just test
-
-      - name: CI cache clean
-        run: cargo-ci-cache-clean
 
   build_only:
     needs:
@@ -130,10 +123,10 @@ jobs:
           toolchain: ${{ matrix.version.version }}
           target: ${{ matrix.target.triple }}
 
-      - name: Install just, cargo-hack, cargo-ci-cache-clean
+      - name: Install just, cargo-hack
         uses: taiki-e/install-action@v2.91.3
         with:
-          tool: just,cargo-hack,cargo-ci-cache-clean
+          tool: just,cargo-hack
 
       - name: Generate Cargo.lock
         run: cargo generate-lockfile
@@ -147,9 +140,6 @@ jobs:
 
       - name: Build libraries with default features
         run: cargo hack --workspace build --lib --no-dev-deps --target ${{ matrix.target.triple }}
-
-      - name: CI cache clean
-        run: cargo-ci-cache-clean
 
   build_only_nightly:
     strategy:
@@ -183,19 +173,16 @@ jobs:
           toolchain: ${{ matrix.version }}
           target: ${{ matrix.target.triple }}
 
-      - name: Install cargo-hack, cargo-ci-cache-clean
+      - name: Install cargo-hack
         uses: taiki-e/install-action@v2.91.3
         with:
-          tool: cargo-hack,cargo-ci-cache-clean
+          tool: cargo-hack
 
       - name: Build libraries without default features
         run: cargo hack --workspace build --lib --no-default-features --no-dev-deps --target ${{ matrix.target.triple }}
 
       - name: Build libraries with default features
         run: cargo hack --workspace build --lib --no-dev-deps --target ${{ matrix.target.triple }}
-
-      - name: CI cache clean
-        run: cargo-ci-cache-clean
 
   minimal-versions:
     name: minimal versions

@@ -52,10 +52,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Free Disk Space
-        if: runner.os == 'Linux'
-        run: ./scripts/free-disk-space.sh
-
       - name: Setup mold linker
         if: runner.os == 'Linux'
         uses: rui314/setup-mold@main
@@ -79,10 +75,10 @@ jobs:
           toolchain: ${{ matrix.toolchain }}
           cache-key: ${{ runner.os == 'Windows' && matrix.task || '' }}
 
-      - name: Install just, cargo-hack, cargo-nextest, cargo-ci-cache-clean
+      - name: Install just, cargo-hack, cargo-nextest
         uses: taiki-e/install-action@v2.91.3
         with:
-          tool: just,cargo-hack,cargo-nextest,cargo-ci-cache-clean
+          tool: just,cargo-hack,cargo-nextest
 
       - name: Generate Cargo.lock
         run: cargo generate-lockfile
@@ -111,9 +107,6 @@ jobs:
       - name: tests
         if: matrix.task != 'check'
         run: just test
-
-      - name: CI cache clean
-        run: cargo-ci-cache-clean
 
   windows_stable:
     name: Windows / stable / ${{ matrix.task }}
