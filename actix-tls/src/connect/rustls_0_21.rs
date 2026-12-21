@@ -33,6 +33,8 @@ pub mod reexports {
 
 /// Returns root certificates via `rustls-native-certs` crate as a rustls certificate store.
 ///
+/// Returns [`io::ErrorKind::InvalidData`] if rustls cannot parse a root certificate.
+///
 /// See [`rustls_native_certs::load_native_certs()`] for more info on behavior and errors.
 ///
 /// [`rustls_native_certs::load_native_certs()`]: rustls_native_certs_06::load_native_certs()
@@ -43,7 +45,7 @@ pub fn native_roots_cert_store() -> io::Result<RootCertStore> {
     for cert in rustls_native_certs_06::load_native_certs()? {
         root_certs
             .add(&tokio_rustls_024::rustls::Certificate(cert.0))
-            .unwrap();
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
     }
 
     Ok(root_certs)
