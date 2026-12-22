@@ -23,7 +23,7 @@ impl<A, F, Req, Res> Map<A, F, Req, Res> {
     pub(crate) fn new(service: A, f: F) -> Self
     where
         A: Service<Req>,
-        F: Fn(A::Response) -> Res,
+        F: FnMut(A::Response) -> Res,
     {
         Self {
             service,
@@ -50,7 +50,7 @@ where
 impl<A, F, Req, Res> Service<Req> for Map<A, F, Req, Res>
 where
     A: Service<Req>,
-    F: Fn(A::Response) -> Res + Clone,
+    F: FnMut(A::Response) -> Res + Clone,
 {
     type Response = Res;
     type Error = A::Error;
@@ -67,7 +67,7 @@ pin_project! {
     pub struct MapFuture<A, F, Req, Res>
     where
         A: Service<Req>,
-        F: Fn(A::Response) -> Res,
+        F: FnMut(A::Response) -> Res,
     {
         f: F,
         #[pin]
@@ -78,7 +78,7 @@ pin_project! {
 impl<A, F, Req, Res> MapFuture<A, F, Req, Res>
 where
     A: Service<Req>,
-    F: Fn(A::Response) -> Res,
+    F: FnMut(A::Response) -> Res,
 {
     fn new(fut: A::Future, f: F) -> Self {
         MapFuture { f, fut }
@@ -88,7 +88,7 @@ where
 impl<A, F, Req, Res> Future for MapFuture<A, F, Req, Res>
 where
     A: Service<Req>,
-    F: Fn(A::Response) -> Res,
+    F: FnMut(A::Response) -> Res,
 {
     type Output = Result<Res, A::Error>;
 
@@ -115,7 +115,7 @@ impl<A, F, Req, Res> MapServiceFactory<A, F, Req, Res> {
     pub(crate) fn new(a: A, f: F) -> Self
     where
         A: ServiceFactory<Req>,
-        F: Fn(A::Response) -> Res,
+        F: FnMut(A::Response) -> Res,
     {
         Self {
             a,
@@ -142,7 +142,7 @@ where
 impl<A, F, Req, Res> ServiceFactory<Req> for MapServiceFactory<A, F, Req, Res>
 where
     A: ServiceFactory<Req>,
-    F: Fn(A::Response) -> Res + Clone,
+    F: FnMut(A::Response) -> Res + Clone,
 {
     type Response = Res;
     type Error = A::Error;
@@ -161,7 +161,7 @@ pin_project! {
     pub struct MapServiceFuture<A, F, Req, Res>
     where
         A: ServiceFactory<Req>,
-        F: Fn(A::Response) -> Res,
+        F: FnMut(A::Response) -> Res,
     {
         #[pin]
         fut: A::Future,
@@ -172,7 +172,7 @@ pin_project! {
 impl<A, F, Req, Res> MapServiceFuture<A, F, Req, Res>
 where
     A: ServiceFactory<Req>,
-    F: Fn(A::Response) -> Res,
+    F: FnMut(A::Response) -> Res,
 {
     fn new(fut: A::Future, f: F) -> Self {
         MapServiceFuture { f: Some(f), fut }
@@ -182,7 +182,7 @@ where
 impl<A, F, Req, Res> Future for MapServiceFuture<A, F, Req, Res>
 where
     A: ServiceFactory<Req>,
-    F: Fn(A::Response) -> Res,
+    F: FnMut(A::Response) -> Res,
 {
     type Output = Result<Map<A::Service, F, Req, Res>, A::InitError>;
 

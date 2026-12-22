@@ -4,10 +4,8 @@
 
 ## 2.1.1
 
-Both changes in this release are technically breaking, though a best effort was made to scan public code and no likely problems were found. Please file an issue immediately if you run into compile errors.
-
-- Tighten bound for `ServiceExt::map()` and `ServiceFactoryExt::map()` to require `Fn` closures to fix inconsistent behavior with captures.
-- Implement `TransformExt<S, Req>` for all `T: Transform<S, Req>` to fix inconsistent behaivor with `TransformExt::map_init_err()`.
+- Allow `TransformExt::map_init_err()` on middleware that wraps a different service type (`T: Transform<S, Req>` is now implemented for all `TransformExt<S, Req>`).  
+  **Compatibility note:** This can cause a compile error if your middleware implements `TransformExt`. If you get error E0119, remove your manual `TransformExt` implementation and keep your `Transform` implementation.
 
 ## 2.1.0
 

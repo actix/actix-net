@@ -17,7 +17,7 @@
 
 Read the system's configured DNS resolver address.
 
-The [`system_dns_resolver`] function is available on Linux, BSD systems, macOS, and Windows.
+The [`system_dns_resolver`](https://docs.rs/resolvconf/latest/resolvconf/fn.system_dns_resolver.html) function is available on Linux, BSD systems, macOS, and Windows.
 
 ## Examples
 

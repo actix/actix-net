@@ -17,14 +17,14 @@
 
 Codec utilities for working with framed protocols.
 
-[`Framed`] combines an I/O object with a codec. Pair an [`AsyncRead`] source with a [`Decoder`]
-to get a [`Stream`] of frames. Pair an [`AsyncWrite`] destination with an [`Encoder`] to get a
-[`Sink`] for outgoing frames. One transport can support both directions.
+[`Framed`](https://docs.rs/actix-codec/latest/actix_codec/framed/struct.Framed.html) combines an I/O object with a codec. Pair an [`AsyncRead`](https://docs.rs/tokio/latest/tokio/io/async_read/trait.AsyncRead.html) source with a [`Decoder`](https://docs.rs/tokio_util/latest/tokio_util/codec/decoder/trait.Decoder.html)
+to get a [`Stream`](https://docs.rs/futures_core/latest/futures_core/stream/trait.Stream.html) of frames. Pair an [`AsyncWrite`](https://docs.rs/tokio/latest/tokio/io/async_write/trait.AsyncWrite.html) destination with an [`Encoder`](https://docs.rs/tokio_util/latest/tokio_util/codec/encoder/trait.Encoder.html) to get a
+[`Sink`](https://docs.rs/futures_sink/latest/futures_sink/trait.Sink.html) for outgoing frames. One transport can support both directions.
 
 ## Send and receive lines
 
-[`LinesCodec`] adds a newline to each outgoing string and removes the delimiter from each
-incoming line. [`Framed::write()`] queues the encoded bytes. The sender must flush the queue
+[`LinesCodec`](https://docs.rs/actix-codec/latest/actix_codec/lines/struct.LinesCodec.html) adds a newline to each outgoing string and removes the delimiter from each
+incoming line. [`Framed::write()`](https://docs.rs/actix-codec/latest/actix_codec/framed/struct.Framed.html#method.write) queues the encoded bytes. The sender must flush the queue
 before waiting for a reply.
 
 ```rust
@@ -52,7 +52,7 @@ assert_eq!(reply.unwrap()?, "pong");
 
 Split the I/O object to use a different codec in each direction. The read half needs only a
 decoder and the write half needs only an encoder. Here the reader accepts a line and the writer
-sends a single byte with [`BytesCodec`].
+sends a single byte with [`BytesCodec`](https://docs.rs/actix-codec/latest/actix_codec/bcodec/struct.BytesCodec.html).
 
 ```rust
 use std::{future::poll_fn, pin::pin};
@@ -80,7 +80,7 @@ assert_eq!(reply, [0x06]);
 
 ## Limit incoming line length
 
-For untrusted input, use [`LinesCodec::new_with_max_length()`] to bound the number of bytes in
+For untrusted input, use [`LinesCodec::new_with_max_length()`](https://docs.rs/actix-codec/latest/actix_codec/lines/struct.LinesCodec.html#method.new_with_max_length) to bound the number of bytes in
 each line. The limit excludes the LF or CRLF delimiter and applies only to decoding.
 
 ```rust

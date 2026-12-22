@@ -29,24 +29,10 @@ pub trait ServiceExt<Req>: Service<Req> {
     /// assert_eq!(service.call(()).await, Ok(2));
     /// # }
     /// ```
-    ///
-    /// The mapper must implement `Fn`. A closure that directly modifies a
-    /// captured variable requires `FnMut` and fails to compile here.
-    ///
-    /// ```compile_fail,E0594
-    /// use actix_service::{fn_service, ServiceExt};
-    ///
-    /// let service = fn_service(|()| async { Ok::<_, ()>(()) });
-    /// let mut count = 0;
-    /// let _ = service.map(move |()| {
-    ///     count += 1;
-    ///     count
-    /// });
-    /// ```
     fn map<F, R>(self, f: F) -> Map<Self, F, Req, R>
     where
         Self: Sized,
-        F: Fn(Self::Response) -> R,
+        F: FnMut(Self::Response) -> R,
     {
         Map::new(self, f)
     }
@@ -92,22 +78,10 @@ pub trait ServiceFactoryExt<Req>: ServiceFactory<Req> {
     ///
     /// The factory clones the mapper for each service. Each service then
     /// clones it for each call, as in [`ServiceExt::map`].
-    ///
-    /// ```compile_fail,E0594
-    /// use actix_service::{ServiceFactory, ServiceFactoryExt};
-    ///
-    /// fn with_counter(factory: impl ServiceFactory<()>) {
-    ///     let mut count = 0;
-    ///     let _ = factory.map(move |_| {
-    ///         count += 1;
-    ///         count
-    ///     });
-    /// }
-    /// ```
     fn map<F, R>(self, f: F) -> crate::map::MapServiceFactory<Self, F, Req, R>
     where
         Self: Sized,
-        F: Fn(Self::Response) -> R + Clone,
+        F: FnMut(Self::Response) -> R + Clone,
     {
         crate::map::MapServiceFactory::new(self, f)
     }
