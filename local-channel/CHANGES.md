@@ -2,8 +2,10 @@
 
 ## Unreleased
 
-- Fix a panic when dropping an MPSC receiver with a queued message that holds a sender for the same channel.
-- Fix a panic in `mpsc::Sender::send` when the waker polls the receiver inline.
+## 0.1.9
+
+- Prevent a panic when dropping an `mpsc::Receiver` while a queued message holds a sender for the same channel.
+- Prevent a panic in `mpsc::Sender::send()` when the waker polls the receiver inline.
 
 ## 0.1.8
 
