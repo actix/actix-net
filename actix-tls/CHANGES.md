@@ -2,14 +2,15 @@
 
 ## Unreleased
 
+## 3.7.0
+
+- Return an `InvalidData` error from `native_roots_cert_store()` instead of panicking when Rustls rejects a native root certificate.
+- Give `ConnectInfo::set_port()` precedence over explicit request ports and URI scheme defaults.
 - Fix parsing of unbracketed IPv6 addresses in `Host` for `String` and `&'static str`.
-- Fix equality and hashing of `ConnectInfo::with_addr` so they match `ConnectInfo::new(request).set_addr(addr)` when the request includes a port.
-- Fix `ConnectInfo::set_port` to override explicit request ports and URI scheme defaults.
-- Resolve bracketed IPv6 literals directly without calling a custom DNS resolver.
-- Fix connections to bracketed IPv6 addresses in the Rustls 0.23 connector.
-- Fix a panic in `native_roots_cert_store()` when Rustls 0.20 or 0.21 cannot parse a root certificate. The function now returns an `InvalidData` error.
+- Fix connections to bracketed IPv6 addresses with the Rustls v0.23 connector.
+- Bypass DNS resolvers for bracketed IPv6 literals.
+- Preserve the request port in `ConnectInfo::with_addr()` for consistent equality and hashing.
 - Minimum supported Rust version (MSRV) is now 1.89.
-- Return an error instead of panicking when Rustls 0.22 or 0.23 rejects a native root certificate.
 
 ## 3.6.1
 
