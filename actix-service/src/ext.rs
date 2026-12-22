@@ -10,8 +10,18 @@ use crate::{
 pub trait ServiceExt<Req>: Service<Req> {
     /// Map each successful response to a new value.
     ///
-    /// Each call clones the mapper. To keep state across calls, borrow a
-    /// [`Cell`](core::cell::Cell) or capture a shared pointer to the state.
+    /// To call the mapped service, `f` must implement [`Clone`]. Each [`Service::call`] clones
+    /// `f` for the response future. The future invokes the clone on success and passes errors
+    /// through unchanged.
+    ///
+    /// # Mapper state
+    ///
+    /// The `FnMut` bound lets `f` modify captured state. Whether calls share those changes
+    /// depends on how the captured values are cloned.
+    ///
+    /// A `move` closure that owns an integer counter gives each call its own copy of the
+    /// counter. If the closure borrows a [`Cell`](core::cell::Cell), each clone holds a
+    /// reference to the same counter.
     ///
     /// ```
     /// use std::cell::Cell;
@@ -19,14 +29,23 @@ pub trait ServiceExt<Req>: Service<Req> {
     ///
     /// # #[tokio::main(flavor = "current_thread")]
     /// # async fn main() {
+    /// let mut count = 0;
+    /// let per_call = fn_service(|()| async { Ok::<_, ()>(()) }).map(move |()| {
+    ///     count += 1;
+    ///     count
+    /// });
+    ///
+    /// assert_eq!(per_call.call(()).await, Ok(1));
+    /// assert_eq!(per_call.call(()).await, Ok(1));
+    ///
     /// let count = Cell::new(0);
-    /// let service = fn_service(|()| async { Ok::<_, ()>(()) }).map(|()| {
+    /// let shared = fn_service(|()| async { Ok::<_, ()>(()) }).map(|()| {
     ///     count.set(count.get() + 1);
     ///     count.get()
     /// });
     ///
-    /// assert_eq!(service.call(()).await, Ok(1));
-    /// assert_eq!(service.call(()).await, Ok(2));
+    /// assert_eq!(shared.call(()).await, Ok(1));
+    /// assert_eq!(shared.call(()).await, Ok(2));
     /// # }
     /// ```
     fn map<F, R>(self, f: F) -> Map<Self, F, Req, R>
@@ -76,8 +95,32 @@ impl<S, Req> ServiceExt<Req> for S where S: Service<Req> {}
 pub trait ServiceFactoryExt<Req>: ServiceFactory<Req> {
     /// Map successful responses from each service this factory creates.
     ///
-    /// The factory clones the mapper for each service. Each service then
-    /// clones it for each call, as in [`ServiceExt::map`].
+    /// Each [`ServiceFactory::new_service`] clones `f` for the new service. The service then
+    /// clones its mapper for each call, as described in [`ServiceExt::map`].
+    ///
+    /// To share a counter across calls and services, capture an `Rc<Cell<_>>`. Each clone
+    /// of the mapper points to the same counter.
+    ///
+    /// ```
+    /// use std::{cell::Cell, rc::Rc};
+    /// use actix_service::{fn_service, Service, ServiceFactory, ServiceFactoryExt};
+    ///
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() {
+    /// let count = Rc::new(Cell::new(0));
+    /// let factory = fn_service(|()| async { Ok::<_, ()>(()) }).map(move |()| {
+    ///     count.set(count.get() + 1);
+    ///     count.get()
+    /// });
+    ///
+    /// let first = factory.new_service(()).await.unwrap();
+    /// let second = factory.new_service(()).await.unwrap();
+    ///
+    /// assert_eq!(first.call(()).await, Ok(1));
+    /// assert_eq!(first.call(()).await, Ok(2));
+    /// assert_eq!(second.call(()).await, Ok(3));
+    /// # }
+    /// ```
     fn map<F, R>(self, f: F) -> crate::map::MapServiceFactory<Self, F, Req, R>
     where
         Self: Sized,
