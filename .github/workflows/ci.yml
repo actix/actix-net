@@ -70,7 +70,7 @@ jobs:
           echo "RUSTFLAGS=-C target-feature=+crt-static" >> $GITHUB_ENV
 
       - name: Install Rust (${{ matrix.version }})
-        uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
+        uses: actions-rust-lang/setup-rust-toolchain@v2.0.2
         with:
           toolchain: ${{ matrix.toolchain }}
           cache-key: ${{ runner.os == 'Windows' && matrix.task || '' }}
@@ -153,7 +153,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Rust (nightly with Miri)
-        uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
+        uses: actions-rust-lang/setup-rust-toolchain@v2.0.2
         with:
           toolchain: nightly
           components: miri
@@ -175,7 +175,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Rust (nightly)
-        uses: actions-rust-lang/setup-rust-toolchain@v2.0.1
+        uses: actions-rust-lang/setup-rust-toolchain@v2.0.2
         with:
           toolchain: nightly
 
