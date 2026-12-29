@@ -21,6 +21,7 @@ use local_waker::LocalWaker;
 pub fn channel<T>() -> (Sender<T>, Receiver<T>) {
     let shared = Rc::new(RefCell::new(Shared {
         has_receiver: true,
+        all_senders_dropped: false,
         buffer: VecDeque::new(),
         blocked_recv: LocalWaker::new(),
     }));
@@ -38,6 +39,10 @@ struct Shared<T> {
     buffer: VecDeque<T>,
     blocked_recv: LocalWaker,
     has_receiver: bool,
+    // Set when the last sender is dropped, before the receiver is woken. The dropping
+    // sender still holds a reference at that point, so the reference count alone cannot
+    // tell an inline poll that the stream has ended. Cleared by `Receiver::sender()`.
+    all_senders_dropped: bool,
 }
 
 fn fmt_channel<T>(
@@ -101,9 +106,16 @@ impl<T> Sender<T> {
     /// This prevents any further messages from being sent on the channel, by any sender, while
     /// still enabling the receiver to drain messages that are already buffered.
     pub fn close(&mut self) {
-        let mut shared = self.shared.borrow_mut();
-        shared.has_receiver = false;
-        shared.blocked_recv.wake();
+        let waker = {
+            let mut shared = self.shared.borrow_mut();
+            shared.has_receiver = false;
+            shared.blocked_recv.take()
+        };
+
+        if let Some(waker) = waker {
+            // The waker may poll the receiver immediately.
+            waker.wake();
+        }
     }
 }
 
@@ -139,12 +151,23 @@ impl<T> Sink<T> for Sender<T> {
 impl<T> Drop for Sender<T> {
     fn drop(&mut self) {
         let count = Rc::strong_count(&self.shared);
-        let shared = self.shared.borrow_mut();
 
-        // check is last sender is about to drop
-        if shared.has_receiver && count == 2 {
-            // Wake up receiver as its stream has ended
-            shared.blocked_recv.wake();
+        let waker = {
+            let mut shared = self.shared.borrow_mut();
+
+            // check is last sender is about to drop
+            if shared.has_receiver && count == 2 {
+                shared.all_senders_dropped = true;
+                shared.blocked_recv.take()
+            } else {
+                None
+            }
+        };
+
+        if let Some(waker) = waker {
+            // Wake up receiver as its stream has ended. The waker may poll the
+            // receiver immediately, so the borrow must be released first.
+            waker.wake();
         }
     }
 }
@@ -202,6 +225,8 @@ impl<T> Receiver<T> {
     /// # }
     /// ```
     pub fn sender(&self) -> Sender<T> {
+        self.shared.borrow_mut().all_senders_dropped = false;
+
         Sender {
             shared: self.shared.clone(),
         }
@@ -222,7 +247,7 @@ impl<T> Stream for Receiver<T> {
         if let Some(msg) = shared.buffer.pop_front() {
             // Always drain buffered messages before ending the stream.
             Poll::Ready(Some(msg))
-        } else if !shared.has_receiver || all_senders_dropped {
+        } else if !shared.has_receiver || shared.all_senders_dropped || all_senders_dropped {
             // The buffer is empty and no more messages can arrive.
             Poll::Ready(None)
         } else {
@@ -317,6 +342,82 @@ mod tests {
 
         sender.send(7).unwrap();
         assert_ready_eq!(RECEIVED.get(), Some(7));
+    }
+
+    #[test]
+    fn close_allows_inline_receiver_poll() {
+        use std::{cell::Cell, sync::Arc, task::Wake};
+
+        thread_local! {
+            static RECEIVER: RefCell<Option<Receiver<u8>>> = const { RefCell::new(None) };
+            static RECEIVED: Cell<Poll<Option<u8>>> = const { Cell::new(Poll::Pending) };
+        }
+
+        struct PollReceiver;
+
+        impl Wake for PollReceiver {
+            fn wake(self: Arc<Self>) {
+                RECEIVER.with_borrow_mut(|receiver| {
+                    let receiver = Pin::new(receiver.as_mut().unwrap());
+                    let mut cx = Context::from_waker(Waker::noop());
+
+                    RECEIVED.set(receiver.poll_next(&mut cx));
+                });
+            }
+        }
+
+        let (mut sender, mut receiver) = channel();
+        let waker = Waker::from(Arc::new(PollReceiver));
+        let mut cx = Context::from_waker(&waker);
+
+        assert_pending!(Pin::new(&mut receiver).poll_next(&mut cx));
+        RECEIVER.set(Some(receiver));
+
+        sender.close();
+        assert_ready_eq!(RECEIVED.get(), None);
+    }
+
+    #[test]
+    fn drop_last_sender_allows_inline_receiver_poll() {
+        use std::{cell::Cell, sync::Arc, task::Wake};
+
+        thread_local! {
+            static RECEIVER: RefCell<Option<Receiver<u8>>> = const { RefCell::new(None) };
+            static RECEIVED: Cell<Poll<Option<u8>>> = const { Cell::new(Poll::Pending) };
+        }
+
+        struct PollReceiver;
+
+        impl Wake for PollReceiver {
+            fn wake(self: Arc<Self>) {
+                RECEIVER.with_borrow_mut(|receiver| {
+                    let receiver = Pin::new(receiver.as_mut().unwrap());
+                    let mut cx = Context::from_waker(Waker::noop());
+
+                    RECEIVED.set(receiver.poll_next(&mut cx));
+                });
+            }
+        }
+
+        let (sender, mut receiver) = channel();
+        let waker = Waker::from(Arc::new(PollReceiver));
+        let mut cx = Context::from_waker(&waker);
+
+        assert_pending!(Pin::new(&mut receiver).poll_next(&mut cx));
+        RECEIVER.set(Some(receiver));
+
+        drop(sender);
+        assert_ready_eq!(RECEIVED.get(), None);
+
+        // A sender created after the last sender was dropped reopens the channel.
+        let receiver = RECEIVER.take().unwrap();
+        let sender = receiver.sender();
+        sender.send(7).unwrap();
+        let mut receiver = receiver;
+        assert_ready_eq!(
+            Pin::new(&mut receiver).poll_next(&mut Context::from_waker(Waker::noop())),
+            Some(7)
+        );
     }
 
     #[tokio::test]
