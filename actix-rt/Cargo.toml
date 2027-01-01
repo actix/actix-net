@@ -24,7 +24,7 @@ signal = ["tokio/signal"]
 actix-macros = { version = "0.2.3", optional = true }
 
 futures-core = { version = "0.3", default-features = false }
-tokio = { version = "1.44.2", features = ["rt", "io-util", "parking_lot", "sync", "time"] }
+tokio = { version = "1.44.2", features = ["rt", "io-util", "sync", "time"] }
 
 [dev-dependencies]
 tokio = { version = "1.44.2", features = ["rt-multi-thread"] }

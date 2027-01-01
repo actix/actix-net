@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Stop enabling Tokio's `parking_lot` feature, which requires Rust 1.95 with Tokio 1.55.
+
 ## 2.16.1
 
 - Run functions queued by `Arbiter::spawn_fn()` and `ArbiterHandle::spawn_fn()` before processing a subsequent stop command.
