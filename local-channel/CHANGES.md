@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Prevent a panic in `mpsc::Sender::close()` and when dropping the last `mpsc::Sender` when the waker polls the receiver inline.
+
 ## 0.1.9
 
 - Prevent a panic when dropping an `mpsc::Receiver` while a queued message holds a sender for the same channel.
